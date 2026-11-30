@@ -4,8 +4,9 @@
  * Total payoff = outstanding principal (everything disbursed through the
  *                through date: acquisition + construction draws)
  *              + payoff-only draws through the through date (lib/draw-kinds.ts):
- *                principal on the letter, no draw fee, and their own interest
- *                line from each draw's date (statements never bill it)
+ *                principal on the letter, no draw fee, and interest from each
+ *                draw's own date (statements never bill it), included in the
+ *                letter's interest line
  *              + interest from the day after interest was last paid up to
  *                the through date
  *              + the fees the admin sets (a fee of 0 is left off the letter)
@@ -195,8 +196,10 @@ export function payoffFigures(
 
   const auto = autoInterestFrom(loan, draws, allocations, through);
   const from = (p.interest_from || auto.from).slice(0, 10);
-  const grossInterest = cents(interestBetween(loan, draws, from, through));
+  // Payoff-only draws' interest (from each draw's own date) is folded into
+  // the one interest line, so it can reach back before `from`.
   const payoffOnlyInt = payoffOnlyInterest(loan, draws, through);
+  const grossInterest = cents((from > through ? 0 : interestBetween(loan, draws, from, through)) + payoffOnlyInt);
   // Payments already applied to months inside the interest window (a part
   // payment on a month) come off, so nothing is charged twice.
   const fromMonth = firstOfMonth(from), throughMonth = firstOfMonth(through);
@@ -254,7 +257,7 @@ export function payoffFigures(
 
   const lines: PayoffLine[] = [{ label: 'Outstanding Principal Balance', amount: principal }];
   if (from <= through) lines.push({ label: `Interest from ${fmtDate(from)} through ${fmtDate(through)}`, amount: grossInterest });
-  if (payoffOnlyInt > 0) lines.push({ label: 'Interest on Additional Advances', amount: payoffOnlyInt });
+  else if (grossInterest > 0) lines.push({ label: `Interest through ${fmtDate(through)}`, amount: grossInterest });
   if (alreadyPaid > 0) lines.push({ label: 'Less: Interest Already Paid', amount: -alreadyPaid });
   if (reserveCredit > 0) lines.push({ label: 'Less: Interest Reserve (prepaid at closing)', amount: -reserveCredit });
   if (unpaidEarlier > 0) {
