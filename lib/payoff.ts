@@ -3,6 +3,8 @@
  *
  * Total payoff = outstanding principal (everything disbursed through the
  *                through date: acquisition + construction draws)
+ *              + payoff-only draws through the through date (lib/draw-kinds.ts):
+ *                principal on the letter, but no interest and no draw fee
  *              + interest from the day after interest was last paid up to
  *                the through date
  *              + the fees the admin sets (a fee of 0 is left off the letter)
@@ -27,6 +29,7 @@ import {
 } from '@/lib/ledger';
 import { DRAW_DESCRIPTION, cents, type Draw } from '@/lib/interest';
 import { firstOfMonth, fmtDate, money, monthName } from '@/lib/format';
+import { isPayoffOnly } from '@/lib/draw-kinds';
 
 /** Where payoff funds go unless a letter says otherwise. */
 export const STANDARD_WIRE = [
@@ -156,7 +159,11 @@ export function payoffFigures(
   const through = p.through_date.slice(0, 10);
   const rate = Number(loan.annual_rate) || 0;
   const construction = draws.filter(d => d.description === DRAW_DESCRIPTION && d.draw_date.slice(0, 10) <= through);
-  const principal = cents(construction.reduce((s, d) => s + Number(d.amount), Number(loan.acquisition) || 0));
+  const interestBearing = cents(construction.reduce((s, d) => s + Number(d.amount), Number(loan.acquisition) || 0));
+  // Payoff-only draws are owed back as principal but never accrue interest.
+  const payoffOnly = cents(draws.filter(d => isPayoffOnly(d) && d.draw_date.slice(0, 10) <= through)
+    .reduce((s, d) => s + Number(d.amount), 0));
+  const principal = cents(interestBearing + payoffOnly);
 
   const auto = autoInterestFrom(loan, draws, allocations, through);
   const from = (p.interest_from || auto.from).slice(0, 10);
@@ -236,14 +243,14 @@ export function payoffFigures(
   if (fees.prepayment) lines.push({ label: `Prepayment Penalty (${prepaymentPct}% of principal)`, amount: fees.prepayment });
   const total = cents(lines.reduce((s, l) => s + l.amount, 0));
 
-  // After the through date interest keeps running on the whole principal,
-  // at the next month's daily rate.
+  // After the through date interest keeps running on the principal that bears
+  // interest (not payoff-only draws), at the next month's daily rate.
   const dayAfter = addDays(through, 1);
-  const perDiem = cents(principal * (rate / 12) / dim(dayAfter));
+  const perDiem = cents(interestBearing * (rate / 12) / dim(dayAfter));
 
   return {
     through, from, autoFrom: auto.from, paidThrough: addDays(from, -1),
-    principal, drawCount: construction.length, grossInterest, alreadyPaid, reserveCredit, unpaidEarlier, unpaidDefault, unapplied,
+    principal, payoffOnly, drawCount: construction.length, grossInterest, alreadyPaid, reserveCredit, unpaidEarlier, unpaidDefault, unapplied,
     fees, drawFee, prepaymentPct, lines, total, perDiem, validUntil: dayAfter,
   };
 }
@@ -276,7 +283,7 @@ export const STANDARD_DISCHARGE_FEE = 250;
 /**
  * The Lender Payoff Statement once a loan is paid off: principal, interest
  * up to the actual payoff date, and the late and discharge fees -- nothing
- * else the borrower was charged. Alongside it, for our side only, the amount
+ * else the borrower was charged, and no payoff-only draws. Alongside it, for our side only, the amount
  * received against what the borrower owed that day: the payoff letter's
  * total plus its per diem for every day past the letter's through date.
  */
@@ -285,7 +292,9 @@ export function lenderPayoffFigures(
   p: LenderPayoffInput, quote: PayoffQuote | null,
 ) {
   const payoffDate = p.payoff_date.slice(0, 10);
-  const base = payoffFigures(loan, draws, payments, allocations, { through_date: payoffDate });
+  // Payoff-only draws are left off the lender's statement: they were never
+  // the lender's money. (They still count in what the borrower owed, below.)
+  const base = payoffFigures(loan, draws.filter(d => !isPayoffOnly(d)), payments, allocations, { through_date: payoffDate });
   const lateFee = cents(Number(p.late_fee) || 0);
   const dischargeFee = cents(Number(p.discharge_fee) || 0);
   const lines: PayoffLine[] = [...base.lines];
