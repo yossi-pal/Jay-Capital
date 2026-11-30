@@ -44,6 +44,7 @@ export interface PayoffLoan {
   closing_date: string;           // YYYY-MM-DD
   interest_reserve_months?: number | string | null;
   interest_reserve_total?: number | string | null;
+  default_interest?: boolean | null;
 }
 
 export interface PayoffInput {
@@ -71,6 +72,7 @@ function engineLoan(loan: PayoffLoan): LedgerLoan {
     annual_rate: Number(loan.annual_rate) || 0, closing_date: loan.closing_date,
     interest_reserve_months: Number(loan.interest_reserve_months) || 0,
     interest_reserve_total: Number(loan.interest_reserve_total) || 0,
+    default_interest: loan.default_interest !== false,
   };
 }
 
