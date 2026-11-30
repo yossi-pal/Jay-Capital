@@ -60,6 +60,9 @@ import { firstOfMonth, monthName, todayInAppTz } from '@/lib/format';
  *   more default. default(M) is billed together with M's own interest, on the
  *   statement dated the 1st of M+1, and a payment applied to M pays M's
  *   interest first and then its default.
+ *
+ *   Each loan has a switch (loans.default_interest, migration 029). With it
+ *   off, default(M) is 0 for every month, past ones included.
  */
 
 export interface PaymentRow {
@@ -161,14 +164,17 @@ export interface LedgerLoan extends Loan {
   paid_off_date?: string | null;
   interest_reserve_months?: number | string | null;
   interest_reserve_total?: number | string | null;
+  /** Whether this loan charges default interest. Only an explicit false turns it off. */
+  default_interest?: boolean | null;
 }
 
-/** The reserve fields of a loan row, as numbers, for building a LedgerLoan. */
+/** The reserve fields and the default-interest switch of a loan row, for building a LedgerLoan. */
 export function reserveFields(row: object | null | undefined) {
-  const r = (row ?? {}) as { interest_reserve_months?: unknown; interest_reserve_total?: unknown };
+  const r = (row ?? {}) as { interest_reserve_months?: unknown; interest_reserve_total?: unknown; default_interest?: unknown };
   return {
     interest_reserve_months: Number(r.interest_reserve_months) || 0,
     interest_reserve_total: Number(r.interest_reserve_total) || 0,
+    default_interest: r.default_interest !== false,
   };
 }
 
@@ -226,6 +232,7 @@ export function defaultForPeriod(
   periodMonth: string,
   asOf: Date | string = todayInAppTz(),
 ): number {
+  if (loan.default_interest === false) return 0;   // switched off for this loan
   const m = firstOfMonth(periodMonth);
   const today = typeof asOf === 'string' ? asOf.slice(0, 10) : iso(asOf);
   if (today <= `${m.slice(0, 8)}${String(DEFAULT_GRACE_DAY).padStart(2, '0')}`) return 0;

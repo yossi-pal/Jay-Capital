@@ -140,7 +140,7 @@ function requireLoanFields(form: FormData, lenderId: string | null) {
 }
 
 /** Lien position is kept apart from `loans` so borrowers can never read it (migration 015). */
-/** The interest reserve fields from the new / edit loan form, checked. */
+/** The interest reserve fields (and the default-interest switch) from the new / edit loan form, checked. */
 function reserveFromForm(form: FormData) {
   const months = Number(form.get('interest_reserve_months') || 0);
   if (!Number.isInteger(months) || months < 0 || months > 60) {
@@ -148,7 +148,13 @@ function reserveFromForm(form: FormData) {
   }
   const total = months > 0 ? Math.round(Number(form.get('interest_reserve_total') || 0) * 100) / 100 : 0;
   if (months > 0 && !(total > 0)) throw new Error('Please enter the total interest reserve collected at closing.');
-  return { interest_reserve_months: months, interest_reserve_total: total };
+  return { interest_reserve_months: months, interest_reserve_total: total, ...defaultInterestFromForm(form) };
+}
+
+/** The default-interest switch, only when the form carried it (DefaultInterestField). */
+function defaultInterestFromForm(form: FormData): { default_interest?: boolean } {
+  if (!form.get('default_interest_present')) return {};
+  return { default_interest: form.get('default_interest') === 'on' };
 }
 
 async function saveLienPosition(supabase: any, loanId: string, form: FormData) {
@@ -265,7 +271,7 @@ export async function saveClosingStatement(loanId: string, opts: {
 /** Everything a payoff letter's amounts are worked out from, read fresh. */
 async function payoffSources(supabase: any, loanId: string) {
   const [{ data: loan }, { data: draws }, { data: payments }, { data: allocations }] = await Promise.all([
-    supabase.from('loans').select('loan_number, loan_amount, acquisition, annual_rate, closing_date, interest_reserve_months, interest_reserve_total').eq('id', loanId).maybeSingle(),
+    supabase.from('loans').select('loan_number, loan_amount, acquisition, annual_rate, closing_date, interest_reserve_months, interest_reserve_total, default_interest').eq('id', loanId).maybeSingle(),
     supabase.from('draws').select('draw_date, amount, description').eq('loan_id', loanId),
     supabase.from('payments').select('id, payment_date, amount').eq('loan_id', loanId),
     supabase.from('payment_allocations').select('payment_id, period_month, amount').eq('loan_id', loanId),

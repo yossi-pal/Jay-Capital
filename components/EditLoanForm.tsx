@@ -10,6 +10,7 @@ import EntityFields from '@/components/EntityFields';
 import DeleteLoanButton from '@/components/DeleteLoanButton';
 import LienPositionField from '@/components/LienPositionField';
 import InterestReserveFields from '@/components/InterestReserveFields';
+import DefaultInterestField from '@/components/DefaultInterestField';
 import { formatPhone, formatAddress } from '@/lib/formatting';
 
 interface Loan {
@@ -23,6 +24,7 @@ interface Loan {
   lien_position?: number | null;
   interest_reserve_months?: number | null;
   interest_reserve_total?: number | null;
+  default_interest?: boolean | null;
 }
 
 export default function EditLoanForm({ loan, lenders }: { loan: Loan; lenders: LenderOption[] }) {
@@ -69,6 +71,7 @@ export default function EditLoanForm({ loan, lenders }: { loan: Loan; lenders: L
             <div className="field-wrap"><label>Closing Date *</label><input className="field" type="date" name="closing_date" defaultValue={loan.closing_date} required /></div>
             <InterestReserveFields loanAmount={loanAmount} acquisition={acquisition} ratePct={Number(ratePct)}
               defaultMonths={loan.interest_reserve_months} defaultTotal={loan.interest_reserve_total} />
+            <DefaultInterestField defaultChecked={loan.default_interest !== false} />
           </div>
           <p className="muted" style={{ fontSize: 12 }}>All fields are required except the borrower&apos;s phone number. Construction is calculated as Loan Amount minus Acquisition.</p>
           <div style={{ marginTop: 12 }}>
