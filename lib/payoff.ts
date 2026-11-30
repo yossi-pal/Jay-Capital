@@ -283,7 +283,7 @@ export const STANDARD_DISCHARGE_FEE = 250;
 /**
  * The Lender Payoff Statement once a loan is paid off: principal, interest
  * up to the actual payoff date, and the late and discharge fees -- nothing
- * else the borrower was charged. Alongside it, for our side only, the amount
+ * else the borrower was charged, and no payoff-only draws. Alongside it, for our side only, the amount
  * received against what the borrower owed that day: the payoff letter's
  * total plus its per diem for every day past the letter's through date.
  */
@@ -292,7 +292,9 @@ export function lenderPayoffFigures(
   p: LenderPayoffInput, quote: PayoffQuote | null,
 ) {
   const payoffDate = p.payoff_date.slice(0, 10);
-  const base = payoffFigures(loan, draws, payments, allocations, { through_date: payoffDate });
+  // Payoff-only draws are left off the lender's statement: they were never
+  // the lender's money. (They still count in what the borrower owed, below.)
+  const base = payoffFigures(loan, draws.filter(d => !isPayoffOnly(d)), payments, allocations, { through_date: payoffDate });
   const lateFee = cents(Number(p.late_fee) || 0);
   const dischargeFee = cents(Number(p.discharge_fee) || 0);
   const lines: PayoffLine[] = [...base.lines];

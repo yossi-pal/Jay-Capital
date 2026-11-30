@@ -83,7 +83,7 @@ export default function AddDrawModal({
             <span>
               <strong>Payoff only</strong>
               <span className="muted" style={{ display: 'block', fontSize: 13 }}>
-                Added to the principal on the payoff letter. No interest, no draw fee, and not shown on statements, the borrower portal or to the lender.
+                Added to the principal on the payoff letter. No interest and no draw fee. Not shown on statements, the borrower portal or to the lender, and does not reduce the remaining draw.
               </span>
             </span>
           </label>
