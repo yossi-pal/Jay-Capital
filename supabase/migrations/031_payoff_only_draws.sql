@@ -5,7 +5,8 @@
 -- added to the principal on the borrower's payoff letter only. Lenders must
 -- never see it, so lender_draws() no longer returns it.
 --
--- Same columns, lender-only filter and grants as migration 026. No table,
+-- Same columns, lender-only and not-pending filters and grants as the live
+-- function (migrations 026 and 027). No table,
 -- view or row level security policy is changed; loan_summary already leaves
 -- these draws out of total_disbursed and remaining_draw.
 -- ============================================================
@@ -19,6 +20,7 @@ as $$
   from public.draws d
   join public.loans l on l.id = d.loan_id
   where l.lender_id in (select public.my_lender_ids())
+    and l.status <> 'pending'
     and d.description <> 'Payoff Only Draw'
   order by d.draw_date
 $$;
