@@ -436,7 +436,7 @@ export default function LoanDetail({
                     const payoffOnly = isPayoffOnly(d);
                     return (
                     <tr key={d.id} className={payoffOnly ? 'draw-payoff-only' : undefined}
-                      title={payoffOnly ? 'Payoff only: added to the payoff letter, no interest, not on statements' : undefined}>
+                      title={payoffOnly ? 'Payoff only: added to the payoff letter with interest, not on statements' : undefined}>
                       <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(d.draw_date)}</td>
                       <td>{d.method || ''}</td>
                       {!lenderView && <td>

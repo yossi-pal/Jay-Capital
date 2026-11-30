@@ -9,7 +9,7 @@ import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
 /**
  * "Add draw" button that opens a popup with Date, Amount, Method and Note.
  * Saved as a "Construction Draw", or a "Payoff Only Draw" when that box is
- * ticked (on the payoff letter only, no interest -- see lib/draw-kinds.ts).
+ * ticked (on the payoff letter only, with interest there -- see lib/draw-kinds.ts).
  */
 export default function AddDrawModal({
   loanId, editing,
@@ -83,7 +83,7 @@ export default function AddDrawModal({
             <span>
               <strong>Payoff only</strong>
               <span className="muted" style={{ display: 'block', fontSize: 13 }}>
-                Added to the principal on the payoff letter. No interest and no draw fee. Not shown on statements, the borrower portal or to the lender, and does not reduce the remaining draw.
+                Added to the principal on the payoff letter, with interest from its date charged there only. No draw fee. Not shown on statements, the borrower portal or to the lender, and does not reduce the remaining draw.
               </span>
             </span>
           </label>
