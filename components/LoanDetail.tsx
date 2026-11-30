@@ -17,6 +17,7 @@ import MarkPaidOffModal, { signedMoney } from '@/components/MarkPaidOffModal';
 import type { PayoffQuote } from '@/lib/payoff';
 import { PendingDrawRequests, DrawRequestHistory } from '@/components/DrawRequestsPanel';
 import type { DrawRequestRow, RequestWire } from '@/lib/draw-requests';
+import { isPayoffOnly } from '@/lib/draw-kinds';
 
 interface Summary {
   loan_id: string; loan_number: string; property: string; loan_amount: number;
@@ -105,6 +106,9 @@ export default function LoanDetail({
   }
 
   const construction = draws.filter(d => d.description === 'Construction Draw');
+  // The Draws tab lists construction draws and, for staff only, payoff-only
+  // draws (shown in gray). Lenders never see payoff-only draws.
+  const drawRows = draws.filter(d => d.description === 'Construction Draw' || (!lenderView && isPayoffOnly(d)));
 
   // What the current statement asks for (the month the borrower's portal opens
   // on), independent of which month the Statement tab is showing.
@@ -126,7 +130,7 @@ export default function LoanDetail({
     { key: 'overview', label: 'Overview' },
     { key: 'statement', label: 'Statement' },
     { key: 'payments', label: `Payments · ${payments.length}` },
-    { key: 'draws', label: `Draws · ${construction.length}` },
+    { key: 'draws', label: `Draws · ${drawRows.length}` },
   ];
 
   return (
@@ -428,13 +432,19 @@ export default function LoanDetail({
               <table className="bordered">
                 <thead><tr><th>Date</th><th>Method</th>{!lenderView && <th>Note</th>}<th className="num">Amount</th><th className="num">Interest Accrued</th>{canEdit && <th></th>}</tr></thead>
                 <tbody>
-                  {construction.map(d => (
-                    <tr key={d.id}>
+                  {drawRows.map(d => {
+                    const payoffOnly = isPayoffOnly(d);
+                    return (
+                    <tr key={d.id} className={payoffOnly ? 'draw-payoff-only' : undefined}
+                      title={payoffOnly ? 'Payoff only: added to the payoff letter, no interest, not on statements' : undefined}>
                       <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(d.draw_date)}</td>
                       <td>{d.method || ''}</td>
-                      {!lenderView && <td>{d.note || ''}</td>}
+                      {!lenderView && <td>
+                        {payoffOnly && <span className="chip" style={{ marginRight: 6 }}>Payoff only</span>}
+                        {d.note || ''}
+                      </td>}
                       <td className="num" style={{ fontWeight: 600 }}>{money(d.amount)}</td>
-                      <td className="num">{money(drawInterest(Number(d.amount), rate, d.draw_date))}</td>
+                      <td className="num">{payoffOnly ? '—' : money(drawInterest(Number(d.amount), rate, d.draw_date))}</td>
                       {canEdit && (
                         <td className="num">
                           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
@@ -445,8 +455,9 @@ export default function LoanDetail({
                         </td>
                       )}
                     </tr>
-                  ))}
-                  {construction.length === 0 && <tr><td colSpan={(canEdit ? 6 : 5) - (lenderView ? 1 : 0)} className="muted" style={{ textAlign: 'center', padding: 28 }}>No draws yet.</td></tr>}
+                    );
+                  })}
+                  {drawRows.length === 0 && <tr><td colSpan={(canEdit ? 6 : 5) - (lenderView ? 1 : 0)} className="muted" style={{ textAlign: 'center', padding: 28 }}>No draws yet.</td></tr>}
                 </tbody>
               </table>
             </div>
@@ -459,7 +470,7 @@ export default function LoanDetail({
       <ConfirmDialog
         open={!!confirmDeleteDraw}
         title="Delete draw"
-        message="Delete this construction draw? This cannot be undone."
+        message="Delete this draw? This cannot be undone."
         confirmLabel="Delete draw" danger
         onConfirm={() => confirmDeleteDraw && doDeleteDraw(confirmDeleteDraw)}
         onCancel={() => setConfirmDeleteDraw(null)}

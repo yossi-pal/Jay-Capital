@@ -4,10 +4,12 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { addDraw, updateDraw } from '@/lib/actions';
 import { Modal, AlertDialog } from '@/components/Modal';
+import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
 
 /**
  * "Add draw" button that opens a popup with Date, Amount, Method and Note.
- * Description is always saved as "Construction Draw".
+ * Saved as a "Construction Draw", or a "Payoff Only Draw" when that box is
+ * ticked (on the payoff letter only, no interest -- see lib/draw-kinds.ts).
  */
 export default function AddDrawModal({
   loanId, editing,
@@ -23,6 +25,7 @@ export default function AddDrawModal({
   const [amount, setAmount] = useState(editing ? String(editing.amount) : '');
   const [method, setMethod] = useState(editing?.method ?? '');
   const [note, setNote] = useState(editing?.note ?? '');
+  const [payoffOnly, setPayoffOnly] = useState(editing?.description === PAYOFF_ONLY_DESCRIPTION);
   const [err, setErr] = useState('');
 
   async function submit() {
@@ -34,7 +37,7 @@ export default function AddDrawModal({
       fd.set('amount', amount);
       fd.set('method', method);
       fd.set('note', note);
-      fd.set('description', editing?.description || 'Construction Draw');
+      fd.set('description', payoffOnly ? PAYOFF_ONLY_DESCRIPTION : 'Construction Draw');
 
       const res = isEdit
         ? await updateDraw(loanId, editing!.id, fd)
@@ -43,7 +46,7 @@ export default function AddDrawModal({
       if (!res.ok) { setErr(res.error || 'Could not save the draw.'); setBusy(false); return; }
 
       setOpen(false);
-      if (!isEdit) { setDate(''); setAmount(''); setMethod(''); setNote(''); }
+      if (!isEdit) { setDate(''); setAmount(''); setMethod(''); setNote(''); setPayoffOnly(false); }
       router.refresh();
     } catch (e: any) {
       setErr(e.message);
@@ -57,7 +60,7 @@ export default function AddDrawModal({
         {isEdit ? 'Edit' : 'Add draw'}
       </button>
 
-      <Modal open={open} onClose={() => !busy && setOpen(false)} title={isEdit ? 'Edit Construction Draw' : 'Add Construction Draw'}>
+      <Modal open={open} onClose={() => !busy && setOpen(false)} title={isEdit ? 'Edit Draw' : 'Add Draw'}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div className="field-wrap">
             <label>Date</label>
@@ -75,6 +78,15 @@ export default function AddDrawModal({
             <label>Note</label>
             <input className="field" value={note} onChange={e => setNote(e.target.value)} placeholder="Optional" />
           </div>
+          <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: 'pointer' }}>
+            <input type="checkbox" checked={payoffOnly} onChange={e => setPayoffOnly(e.target.checked)} style={{ marginTop: 3 }} />
+            <span>
+              <strong>Payoff only</strong>
+              <span className="muted" style={{ display: 'block', fontSize: 13 }}>
+                Added to the principal on the payoff letter. No interest, no draw fee, and not shown on statements, the borrower portal or to the lender.
+              </span>
+            </span>
+          </label>
           {err && <div className="alert error" style={{ margin: 0 }}>{err}</div>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
             <button className="btn secondary" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>

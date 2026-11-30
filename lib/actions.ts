@@ -11,6 +11,7 @@ import { logActivity } from '@/lib/activity';
 import { money as fmtMoney, todayInAppTz } from '@/lib/format';
 import { closingFigures, cleanFees } from '@/lib/closing-statement';
 import { payoffFigures, lenderPayoffFigures, type PayoffFigures } from '@/lib/payoff';
+import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
 
 /** The signed-in user's id, for attributing an admin action. */
 async function actorId(): Promise<string | null> {
@@ -483,13 +484,18 @@ export async function deleteLoan(loanId: string) {
   });
 }
 
+/** Only the two known kinds are saved, so a draw can never fall outside both. */
+function drawDescription(form: FormData): string {
+  return String(form.get('description') || '') === PAYOFF_ONLY_DESCRIPTION ? PAYOFF_ONLY_DESCRIPTION : 'Construction Draw';
+}
+
 export async function addDraw(loanId: string, form: FormData) {
   return run(async () => {
     const supabase = await requireAdmin();
     const { error } = await supabase.from('draws').insert({
       loan_id: loanId,
       draw_date: String(form.get('draw_date') || ''),
-      description: String(form.get('description') || 'Construction Draw').trim() || 'Construction Draw',
+      description: drawDescription(form),
       method: String(form.get('method') || '').trim() || null,
       note: String(form.get('note') || '').trim() || null,
       amount: Number(form.get('amount') || 0),
@@ -513,7 +519,7 @@ export async function updateDraw(loanId: string, drawId: string, form: FormData)
     const { error } = await supabase.from('draws').update({
       draw_date: drawDate,
       amount,
-      description: String(form.get('description') || 'Construction Draw').trim() || 'Construction Draw',
+      description: drawDescription(form),
       method: String(form.get('method') || '').trim() || null,
       note: String(form.get('note') || '').trim() || null,
     }).eq('id', drawId);

@@ -4,6 +4,7 @@ import { statementPDF } from '@/lib/statement-pdf';
 import { fetchStatementExtras } from '@/lib/statement-data';
 import { logActivity } from '@/lib/activity';
 import { firstOfMonth, clampMonth, defaultStatementMonth } from '@/lib/format';
+import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -30,7 +31,8 @@ export async function GET(req: NextRequest, { params }: { params: { loanId: stri
   const svc = serviceClient();
   const [{ data: loan }, { data: draws }] = await Promise.all([
     svc.from('loan_summary').select('*').eq('loan_id', params.loanId).maybeSingle(),
-    svc.from('draw_details').select('*').eq('loan_id', params.loanId).order('draw_date', { ascending: true }),
+    svc.from('draw_details').select('*').eq('loan_id', params.loanId).neq('description', PAYOFF_ONLY_DESCRIPTION)
+      .order('draw_date', { ascending: true }),
   ]);
   if (!loan) return new Response('Not found', { status: 404 });
 

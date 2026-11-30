@@ -4,6 +4,7 @@ import { statementPDF } from '@/lib/statement-pdf';
 import { fetchStatementExtras } from '@/lib/statement-data';
 import { logActivity } from '@/lib/activity';
 import { firstOfMonth, clampMonth, defaultStatementMonth } from '@/lib/format';
+import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -29,7 +30,8 @@ export async function GET(req: NextRequest, { params }: { params: { loanId: stri
   if (!loan) return new Response('Not found', { status: 404 });
 
   const { data: draws } = await supabase
-    .from('draw_details').select('*').eq('loan_id', loan.loan_id).order('draw_date', { ascending: true });
+    .from('draw_details').select('*').eq('loan_id', loan.loan_id).neq('description', PAYOFF_ONLY_DESCRIPTION)
+    .order('draw_date', { ascending: true });
 
   const params2 = new URL(req.url).searchParams;
   const monthParam = params2.get('month');

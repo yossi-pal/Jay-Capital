@@ -11,6 +11,7 @@ import { logActivity } from '@/lib/activity';
 import ChangeEmailButton from '@/components/ChangeEmailButton';
 import { DRAW_REQUEST_COLUMNS, wireHint, type DrawRequestRow } from '@/lib/draw-requests';
 import { latestTrustedWire } from '@/lib/draw-wires';
+import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
 
 export const dynamic = 'force-dynamic';
 export const fetchCache = 'force-no-store';
@@ -75,7 +76,8 @@ export default async function PortalPage() {
   const [items] = await Promise.all([
     Promise.all(list.map(async (loan: any): Promise<PortalLoan> => {
       const [{ data: draws }, extras, { data: requests }] = await Promise.all([
-        supabase.from('draw_details').select('*').eq('loan_id', loan.loan_id).order('draw_date'),
+        // Payoff-only draws stay off the borrower portal (lib/draw-kinds.ts).
+        supabase.from('draw_details').select('*').eq('loan_id', loan.loan_id).neq('description', PAYOFF_ONLY_DESCRIPTION).order('draw_date'),
         fetchStatementExtras(loan.loan_id, { requireUserAccess: true }),
         // Read as the borrower: row level security returns only their own requests.
         supabase.from('draw_requests').select(DRAW_REQUEST_COLUMNS).eq('loan_id', loan.loan_id)

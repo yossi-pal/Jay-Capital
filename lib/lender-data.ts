@@ -1,4 +1,5 @@
 import { serverClient } from '@/lib/supabase-server';
+import { isPayoffOnly } from '@/lib/draw-kinds';
 
 /**
  * Everything the lender portal shows, read AS THE SIGNED-IN USER through the
@@ -16,7 +17,8 @@ export async function loadLenderData() {
   ]);
   return {
     loans: (loans.data ?? []) as any[],
-    draws: (draws.data ?? []) as any[],
+    // Payoff-only draws are never shown to lenders (also filtered in migration 031).
+    draws: ((draws.data ?? []) as any[]).filter(d => !isPayoffOnly(d)),
     payments: (payments.data ?? []) as any[],
     allocations: (allocations.data ?? []) as any[],
     error: loans.error || draws.error || payments.error || allocations.error || null,
