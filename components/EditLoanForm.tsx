@@ -71,7 +71,7 @@ export default function EditLoanForm({ loan, lenders }: { loan: Loan; lenders: L
             <div className="field-wrap"><label>Closing Date *</label><input className="field" type="date" name="closing_date" defaultValue={loan.closing_date} required /></div>
             <InterestReserveFields loanAmount={loanAmount} acquisition={acquisition} ratePct={Number(ratePct)}
               defaultMonths={loan.interest_reserve_months} defaultTotal={loan.interest_reserve_total} />
-            <DefaultInterestField defaultChecked={loan.default_interest !== false} />
+            <DefaultInterestField defaultChecked={loan.default_interest === true} />
           </div>
           <p className="muted" style={{ fontSize: 12 }}>All fields are required except the borrower&apos;s phone number. Construction is calculated as Loan Amount minus Acquisition.</p>
           <div style={{ marginTop: 12 }}>

@@ -70,7 +70,7 @@ export default function NewLoanForm({ lenders }: { lenders: LenderOption[] }) {
             <div className="field-wrap"><label>Interest Rate (%) *</label><input className="field" type="number" step="0.01" name="annual_rate" placeholder="12" value={ratePct} onChange={e => setRatePct(e.target.value)} required /></div>
             <div className="field-wrap"><label>Closing Date *</label><input className="field" type="date" name="closing_date" required /></div>
             <InterestReserveFields loanAmount={loanAmount} acquisition={acquisition} ratePct={Number(ratePct)} />
-            <DefaultInterestField />
+            <DefaultInterestField defaultChecked={false} />
             <div className="field-wrap" style={{ gridColumn: '1 / -1' }}>
               <label style={{ display: 'flex', gap: 8, alignItems: 'center', cursor: 'pointer', textTransform: 'none', letterSpacing: 0 }}>
                 <input type="checkbox" name="pending" />

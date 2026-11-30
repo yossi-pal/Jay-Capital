@@ -72,7 +72,7 @@ function engineLoan(loan: PayoffLoan): LedgerLoan {
     annual_rate: Number(loan.annual_rate) || 0, closing_date: loan.closing_date,
     interest_reserve_months: Number(loan.interest_reserve_months) || 0,
     interest_reserve_total: Number(loan.interest_reserve_total) || 0,
-    default_interest: loan.default_interest !== false,
+    default_interest: loan.default_interest === true,
   };
 }
 

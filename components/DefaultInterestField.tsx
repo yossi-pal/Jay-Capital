@@ -4,7 +4,7 @@
  * late amount (lib/ledger.ts). The hidden field tells the server the switch
  * was on the form, so an unticked box reads as "off" rather than "missing".
  */
-export default function DefaultInterestField({ defaultChecked = true }: { defaultChecked?: boolean }) {
+export default function DefaultInterestField({ defaultChecked = false }: { defaultChecked?: boolean }) {
   return (
     <div className="field-wrap" style={{ gridColumn: '1 / -1' }}>
       <input type="hidden" name="default_interest_present" value="1" />

@@ -268,7 +268,9 @@ export default function LoanDetail({
                       <div className="row"><span className="k">Total draw</span><span className="v">{money(Number(summary.total_disbursed) - Number(summary.acquisition))}</span></div>
                       <div className="row"><span className="k">Remaining draw</span><span className="v">{money(summary.remaining_draw)}</span></div>
                       <div className="row"><span className="k">Interest rate</span><span className="v">{pct(summary.annual_rate)}</span></div>
-                      <div className="row"><span className="k">Default interest</span><span className="v">{summary.default_interest === false ? 'Off' : 'On'}</span></div>
+                      {/* Lenders only ever see this when it is on. */}
+                      {(!lenderView || summary.default_interest === true) &&
+                        <div className="row"><span className="k">Default interest</span><span className="v">{summary.default_interest === true ? 'On' : 'Off'}</span></div>}
                       <div className="row"><span className="k">Closing date</span><span className="v">{fmtDate(summary.closing_date)}</span></div>
                       {!lenderView && (
                         <div className="row"><span className="k">Lien position</span><span className="v">{lienPositionLabel(lienPosition) || 'Not set'}</span></div>
