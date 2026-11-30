@@ -4,7 +4,8 @@
  * Total payoff = outstanding principal (everything disbursed through the
  *                through date: acquisition + construction draws)
  *              + payoff-only draws through the through date (lib/draw-kinds.ts):
- *                principal on the letter, but no interest and no draw fee
+ *                principal on the letter, no draw fee, and their own interest
+ *                line from each draw's date (statements never bill it)
  *              + interest from the day after interest was last paid up to
  *                the through date
  *              + the fees the admin sets (a fee of 0 is left off the letter)
@@ -153,6 +154,33 @@ export function interestBetween(loan: PayoffLoan, draws: Draw[], from: string, t
   return total;
 }
 
+/**
+ * Interest on payoff-only draws, from each draw's own date through `through`,
+ * both days included. Statements never bill these draws, so the payoff letter
+ * charges all of it, whatever date the regular interest starts from. Same
+ * month-by-month method and cent rounding as interestBetween(): a full month
+ * is rate / 12, a part month is prorated by that month's days.
+ */
+export function payoffOnlyInterest(loan: PayoffLoan, draws: Draw[], through: string): number {
+  const rate = Number(loan.annual_rate) || 0;
+  let total = 0;
+  for (const d of draws) {
+    if (!isPayoffOnly(d)) continue;
+    const from = d.draw_date.slice(0, 10);
+    const amount = Number(d.amount) || 0;
+    if (from > through || !amount) continue;
+    for (let m = firstOfMonth(from), i = 0; m <= firstOfMonth(through) && i < 600; m = firstOfMonth(m, 1), i++) {
+      const winStart = from > m ? from : m;
+      const end = periodEndOf(m);
+      const winEnd = through < end ? through : end;
+      if (winStart === m && winEnd === end) { total = cents(total + cents(amount * (rate / 12))); continue; }
+      const n = Math.round((parse(winEnd).getTime() - parse(winStart).getTime()) / 86_400_000) + 1;
+      total = cents(total + cents(amount * (rate / 12) / dim(m) * n));
+    }
+  }
+  return total;
+}
+
 export function payoffFigures(
   loan: PayoffLoan, draws: Draw[], payments: PaymentRow[], allocations: AllocationRow[], p: PayoffInput,
 ) {
@@ -168,6 +196,7 @@ export function payoffFigures(
   const auto = autoInterestFrom(loan, draws, allocations, through);
   const from = (p.interest_from || auto.from).slice(0, 10);
   const grossInterest = cents(interestBetween(loan, draws, from, through));
+  const payoffOnlyInt = payoffOnlyInterest(loan, draws, through);
   // Payments already applied to months inside the interest window (a part
   // payment on a month) come off, so nothing is charged twice.
   const fromMonth = firstOfMonth(from), throughMonth = firstOfMonth(through);
@@ -225,6 +254,7 @@ export function payoffFigures(
 
   const lines: PayoffLine[] = [{ label: 'Outstanding Principal Balance', amount: principal }];
   if (from <= through) lines.push({ label: `Interest from ${fmtDate(from)} through ${fmtDate(through)}`, amount: grossInterest });
+  if (payoffOnlyInt > 0) lines.push({ label: 'Interest on Additional Advances', amount: payoffOnlyInt });
   if (alreadyPaid > 0) lines.push({ label: 'Less: Interest Already Paid', amount: -alreadyPaid });
   if (reserveCredit > 0) lines.push({ label: 'Less: Interest Reserve (prepaid at closing)', amount: -reserveCredit });
   if (unpaidEarlier > 0) {
@@ -243,14 +273,14 @@ export function payoffFigures(
   if (fees.prepayment) lines.push({ label: `Prepayment Penalty (${prepaymentPct}% of principal)`, amount: fees.prepayment });
   const total = cents(lines.reduce((s, l) => s + l.amount, 0));
 
-  // After the through date interest keeps running on the principal that bears
-  // interest (not payoff-only draws), at the next month's daily rate.
+  // After the through date interest keeps running on the whole principal
+  // (payoff-only draws included), at the next month's daily rate.
   const dayAfter = addDays(through, 1);
-  const perDiem = cents(interestBearing * (rate / 12) / dim(dayAfter));
+  const perDiem = cents(principal * (rate / 12) / dim(dayAfter));
 
   return {
     through, from, autoFrom: auto.from, paidThrough: addDays(from, -1),
-    principal, payoffOnly, drawCount: construction.length, grossInterest, alreadyPaid, reserveCredit, unpaidEarlier, unpaidDefault, unapplied,
+    principal, payoffOnly, payoffOnlyInterest: payoffOnlyInt, drawCount: construction.length, grossInterest, alreadyPaid, reserveCredit, unpaidEarlier, unpaidDefault, unapplied,
     fees, drawFee, prepaymentPct, lines, total, perDiem, validUntil: dayAfter,
   };
 }
