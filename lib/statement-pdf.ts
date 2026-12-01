@@ -195,7 +195,9 @@ export async function statementPDF(
   // deferred closing month -- show what makes up the figure.
   if (ledger.currentPeriods.length > 1) {
     for (const c of ledger.currentPeriods) {
-      rightRows.push([`   ${c.label} interest${c.reserve > 0 ? ' after reserve' : ''}${c.defaultInterest > 0 ? ' and default' : ''}`, money(c.billed)]);
+      rightRows.push([`   ${c.label} interest`, money(c.charge)]);
+      if (c.reserve > 0) rightRows.push(['        Less interest reserve', `(${money(c.reserve)})`]);
+      if (c.defaultInterest > 0) rightRows.push(['        Plus default interest', money(c.defaultInterest)]);
     }
   }
 
