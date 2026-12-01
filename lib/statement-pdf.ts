@@ -180,9 +180,13 @@ export async function statementPDF(
     ['Previous Balance', money(ledger.previousBalance)],
     ['Payments Received', ledger.paymentsThisPeriod > 0 ? `(${money(ledger.paymentsThisPeriod)})` : money(0)],
     ['Previous Open Balance', money(ledger.previousOpenBalance)],
-    ...(ledger.currentReserve > 0 || ledger.currentDefault > 0 ? [
-      ['Interest This Period', money(ledger.currentInterest)],
-    ] as [string, string][] : []),
+    // A statement billing two months (the first billed one, carrying the
+    // deferred closing month) lists each month's interest on its own line.
+    ...(ledger.currentPeriods.length > 1
+      ? ledger.currentPeriods.map(c => [`${c.label} Interest`, money(c.charge)] as [string, string])
+      : ledger.currentReserve > 0 || ledger.currentDefault > 0 ? [
+        ['Interest This Period', money(ledger.currentInterest)],
+      ] as [string, string][] : []),
     ...(ledger.currentReserve > 0 ? [
       ['Less Interest Reserve', `(${money(ledger.currentReserve)})`],
     ] as [string, string][] : []),
@@ -191,16 +195,6 @@ export async function statementPDF(
     ] as [string, string][] : []),
     ['Current Charges', money(ledger.currentCharge)],
   ];
-  // When a statement bills two periods -- the first billed one, carrying the
-  // deferred closing month -- show what makes up the figure.
-  if (ledger.currentPeriods.length > 1) {
-    for (const c of ledger.currentPeriods) {
-      rightRows.push([`   ${c.label} interest`, money(c.charge)]);
-      if (c.reserve > 0) rightRows.push(['        Less interest reserve', `(${money(c.reserve)})`]);
-      if (c.defaultInterest > 0) rightRows.push(['        Plus default interest', money(c.defaultInterest)]);
-    }
-  }
-
   const ROW = 16;
   ensure(Math.max(leftRows.length, rightRows.length + 2) * ROW + 20);
 

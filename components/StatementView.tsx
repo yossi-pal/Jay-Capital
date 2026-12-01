@@ -152,33 +152,17 @@ export default function StatementView({
             <div className="row"><span className="k">Previous Balance</span><span className="v">{money(ledger.previousBalance)}</span></div>
             <div className="row"><span className="k">Payments Received</span><span className="v">{ledger.paymentsThisPeriod > 0 ? `(${money(ledger.paymentsThisPeriod)})` : money(0)}</span></div>
             <div className="row"><span className="k">Previous Open Balance</span><span className="v">{money(ledger.previousOpenBalance)}</span></div>
-            {(ledger.currentReserve > 0 || ledger.currentDefault > 0) &&
-              <div className="row"><span className="k">Interest This Period</span><span className="v">{money(ledger.currentInterest)}</span></div>}
+            {ledger.currentPeriods.length > 1
+              ? ledger.currentPeriods.map(c => (
+                <div className="row" key={c.periodMonth}><span className="k">{c.label} Interest</span><span className="v">{money(c.charge)}</span></div>
+              ))
+              : (ledger.currentReserve > 0 || ledger.currentDefault > 0) &&
+                <div className="row"><span className="k">Interest This Period</span><span className="v">{money(ledger.currentInterest)}</span></div>}
             {ledger.currentReserve > 0 &&
               <div className="row"><span className="k">Less Interest Reserve (prepaid at closing)</span><span className="v">({money(ledger.currentReserve)})</span></div>}
             {ledger.currentDefault > 0 &&
               <div className="row"><span className="k">Default Interest (late past the {DEFAULT_GRACE_DAY}th)</span><span className="v">{money(ledger.currentDefault)}</span></div>}
             <div className="row"><span className="k">Current Charges</span><span className="v">{money(ledger.currentCharge)}</span></div>
-            {ledger.currentPeriods.length > 1 && ledger.currentPeriods.map(c => (
-              <div key={c.periodMonth}>
-                <div className="row" style={{ paddingLeft: 14 }}>
-                  <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>&mdash; {c.label} interest</span>
-                  <span className="v" style={{ color: 'var(--muted)' }}>{money(c.charge)}</span>
-                </div>
-                {c.reserve > 0 && (
-                  <div className="row" style={{ paddingLeft: 32 }}>
-                    <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>Less interest reserve</span>
-                    <span className="v" style={{ color: 'var(--muted)' }}>({money(c.reserve)})</span>
-                  </div>
-                )}
-                {c.defaultInterest > 0 && (
-                  <div className="row" style={{ paddingLeft: 32 }}>
-                    <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>Plus default interest</span>
-                    <span className="v" style={{ color: 'var(--muted)' }}>{money(c.defaultInterest)}</span>
-                  </div>
-                )}
-              </div>
-            ))}
             <div className="row due"><span className="k">Amount Due</span><span className="v">{money(ledger.amountDue)}</span></div>
           </div>
           {ledger.deferredToNext && (

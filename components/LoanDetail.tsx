@@ -354,7 +354,7 @@ export default function LoanDetail({
                   {ledger.currentPeriods.length > 1 && (
                     <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
                       These figures are for {stmt.periodLabel} only. This statement also bills the
-                      deferred closing month — see the month-by-month lines under Current charges.
+                      closing month — each month&apos;s interest is listed on its own line.
                     </p>
                   )}
                 </div>
@@ -362,33 +362,17 @@ export default function LoanDetail({
                   <div className="row"><span className="k">Previous balance</span><span className="v">{money(ledger.previousBalance)}</span></div>
                   <div className="row"><span className="k">Payments received</span><span className="v">{ledger.paymentsThisPeriod > 0 ? `(${money(ledger.paymentsThisPeriod)})` : money(0)}</span></div>
                   <div className="row"><span className="k">Previous open balance</span><span className="v">{money(ledger.previousOpenBalance)}</span></div>
-                  {(ledger.currentReserve > 0 || ledger.currentDefault > 0) &&
-                    <div className="row"><span className="k">Interest this period</span><span className="v">{money(ledger.currentInterest)}</span></div>}
+                  {ledger.currentPeriods.length > 1
+                    ? ledger.currentPeriods.map(c => (
+                      <div className="row" key={c.periodMonth}><span className="k">{c.label} interest</span><span className="v">{money(c.charge)}</span></div>
+                    ))
+                    : (ledger.currentReserve > 0 || ledger.currentDefault > 0) &&
+                      <div className="row"><span className="k">Interest this period</span><span className="v">{money(ledger.currentInterest)}</span></div>}
                   {ledger.currentReserve > 0 &&
                     <div className="row"><span className="k">Less interest reserve</span><span className="v">({money(ledger.currentReserve)})</span></div>}
                   {ledger.currentDefault > 0 &&
                     <div className="row"><span className="k">Default interest (late past the 15th)</span><span className="v">{money(ledger.currentDefault)}</span></div>}
                   <div className="row"><span className="k">Current charges</span><span className="v">{money(ledger.currentCharge)}</span></div>
-                  {ledger.currentPeriods.length > 1 && ledger.currentPeriods.map(c => (
-                    <div key={c.periodMonth}>
-                      <div className="row" style={{ paddingLeft: 14 }}>
-                        <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>&mdash; {c.label} interest</span>
-                        <span className="v" style={{ color: 'var(--muted)' }}>{money(c.charge)}</span>
-                      </div>
-                      {c.reserve > 0 && (
-                        <div className="row" style={{ paddingLeft: 32 }}>
-                          <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>Less interest reserve</span>
-                          <span className="v" style={{ color: 'var(--muted)' }}>({money(c.reserve)})</span>
-                        </div>
-                      )}
-                      {c.defaultInterest > 0 && (
-                        <div className="row" style={{ paddingLeft: 32 }}>
-                          <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>Plus default interest</span>
-                          <span className="v" style={{ color: 'var(--muted)' }}>{money(c.defaultInterest)}</span>
-                        </div>
-                      )}
-                    </div>
-                  ))}
                   <div className="row due"><span className="k">Amount Due</span><span className="v">{money(ledger.amountDue)}</span></div>
                 </div>
               </div>
