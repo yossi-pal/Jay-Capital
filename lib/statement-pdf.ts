@@ -1,7 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFPage } from 'pdf-lib';
 import { MARK_PNG_BASE64, BRAND } from '@/lib/brand-assets';
 import { buildStatement, drawInterest, type Draw as EngineDraw } from '@/lib/interest';
-import { money, pct, fmtDate, statementPeriod, borrowerDisplayName } from '@/lib/format';
+import { money, pct, fmtDate, firstOfMonth, statementPeriod, borrowerDisplayName } from '@/lib/format';
 import { buildLedger, reserveFields, DEFAULT_GRACE_DAY, type PaymentRow, type AllocationRow } from '@/lib/ledger';
 import type { StatementLoan, StatementDraw } from '@/lib/statement-html';
 
@@ -49,6 +49,14 @@ export async function statementPDF(
   const stmt = buildStatement(engineLoan, engineDraws, statementDate);
   const ledger = buildLedger(engineLoan, engineDraws, extras.payments ?? [], extras.allocations ?? [], statementDate);
   const period = statementPeriod(String(statementDate).slice(0, 10));
+  // The first billed statement also bills the closing month, so its period
+  // runs from the closing date, and that month's draws get their own table
+  // after this period's.
+  const periodLabel = ledger.currentPeriods.length > 1
+    ? `${fmtDate(loan.closing_date)} - ${fmtDate(period.end)}` : period.label;
+  const drawTables = [stmt, ...ledger.currentPeriods
+    .filter(c => c.periodMonth !== ledger.periodMonth)
+    .map(c => buildStatement(engineLoan, engineDraws, firstOfMonth(c.periodMonth, 1)))];
   const shortPeriod = stmt.periodEnd.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
 
   const doc = await PDFDocument.create();
@@ -153,7 +161,7 @@ export async function statementPDF(
   rightText('Statement Date', width - M, ry, 9, font, MUTED); ry -= 14;
   rightText(fmtDate(statementDate), width - M, ry, 11, bold, NAVY); ry -= 16;
   rightText('Period', width - M, ry, 9, font, MUTED); ry -= 12;
-  rightText(period.label, width - M, ry, 9, font, INK);
+  rightText(periodLabel, width - M, ry, 9, font, INK);
 
   y = Math.min(y, ry) - 22;
 
@@ -180,9 +188,13 @@ export async function statementPDF(
     ['Previous Balance', money(ledger.previousBalance)],
     ['Payments Received', ledger.paymentsThisPeriod > 0 ? `(${money(ledger.paymentsThisPeriod)})` : money(0)],
     ['Previous Open Balance', money(ledger.previousOpenBalance)],
-    ...(ledger.currentReserve > 0 || ledger.currentDefault > 0 ? [
-      ['Interest This Period', money(ledger.currentInterest)],
-    ] as [string, string][] : []),
+    // A statement billing two months (the first billed one, carrying the
+    // deferred closing month) lists each month's interest on its own line.
+    ...(ledger.currentPeriods.length > 1
+      ? ledger.currentPeriods.map(c => [`${c.label} Interest`, money(c.charge)] as [string, string])
+      : ledger.currentReserve > 0 || ledger.currentDefault > 0 ? [
+        ['Interest This Period', money(ledger.currentInterest)],
+      ] as [string, string][] : []),
     ...(ledger.currentReserve > 0 ? [
       ['Less Interest Reserve', `(${money(ledger.currentReserve)})`],
     ] as [string, string][] : []),
@@ -191,14 +203,6 @@ export async function statementPDF(
     ] as [string, string][] : []),
     ['Current Charges', money(ledger.currentCharge)],
   ];
-  // When a statement bills two periods -- the first billed one, carrying the
-  // deferred closing month -- show what makes up the figure.
-  if (ledger.currentPeriods.length > 1) {
-    for (const c of ledger.currentPeriods) {
-      rightRows.push([`   ${c.label} interest${c.reserve > 0 ? ' after reserve' : ''}${c.defaultInterest > 0 ? ' and default' : ''}`, money(c.billed)]);
-    }
-  }
-
   const ROW = 16;
   ensure(Math.max(leftRows.length, rightRows.length + 2) * ROW + 20);
 
@@ -238,37 +242,40 @@ export async function statementPDF(
 
   y = Math.min(leftEnd, rightEnd - rightEndAdjust) - 15;
 
-  // ---- Draw table: THIS PERIOD ONLY
-  ensure(58);
-  text(`Construction Draws (${stmt.periodLabel})`, M, y + 6, 11, bold, NAVY);
-  y -= 18;   // heading sits close to its table, with a little white space
-  page.drawRectangle({ x: M, y: y - 4, width: width - 2 * M, height: 20, color: NAVY_MED });
-  text('DATE', M + 6, y + 2, 9, bold, rgb(1, 1, 1));
-  text('METHOD', M + 80, y + 2, 9, bold, rgb(1, 1, 1));
-  text('NOTE', M + 170, y + 2, 9, bold, rgb(1, 1, 1));
-  rightText('AMOUNT', M + 385, y + 2, 9, bold, rgb(1, 1, 1));
-  rightText('INTEREST ACCRUED', width - M - 6, y + 2, 9, bold, rgb(1, 1, 1));
-  y -= 22;
-
-  if (stmt.periodDraws.length === 0) {
-    text('No draws during this period.', M + 6, y, 10, font, MUTED);
-    y -= 18;
-  } else {
-    for (const d of stmt.periodDraws) {
-      ensure(18);
-      text(fmtDate(d.draw_date), M + 6, y, 9);
-      text(clip(sourceOf.get(d)?.method, 84), M + 80, y, 9);
-      text(clip(sourceOf.get(d)?.note, 150), M + 170, y, 9);
-      rightText(money(d.amount), M + 385, y, 9);
-      rightText(money(drawInterest(Number(d.amount), rate, d.draw_date)), width - M - 6, y, 9);
-      page.drawLine({ start: { x: M, y: y - 5 }, end: { x: width - M, y: y - 5 }, thickness: 0.4, color: rgb(0.93, 0.945, 0.97) });
-      y -= 18;
-    }
-    ensure(20);
-    text('Total for period', M + 6, y - 2, 9.5, bold, NAVY);
-    rightText(money(stmt.periodDrawTotal), M + 385, y - 2, 9.5, bold, NAVY);
-    rightText(money(stmt.periodDrawInterest), width - M - 6, y - 2, 9.5, bold, NAVY);
+  // ---- Draw tables: one per month this statement bills, this period's first
+  for (const [ti, t] of drawTables.entries()) {
+    if (ti > 0) y -= 13;
+    ensure(58);
+    text(`Construction Draws (${t.periodLabel})`, M, y + 6, 11, bold, NAVY);
+    y -= 18;   // heading sits close to its table, with a little white space
+    page.drawRectangle({ x: M, y: y - 4, width: width - 2 * M, height: 20, color: NAVY_MED });
+    text('DATE', M + 6, y + 2, 9, bold, rgb(1, 1, 1));
+    text('METHOD', M + 80, y + 2, 9, bold, rgb(1, 1, 1));
+    text('NOTE', M + 170, y + 2, 9, bold, rgb(1, 1, 1));
+    rightText('AMOUNT', M + 385, y + 2, 9, bold, rgb(1, 1, 1));
+    rightText('INTEREST ACCRUED', width - M - 6, y + 2, 9, bold, rgb(1, 1, 1));
     y -= 22;
+
+    if (t.periodDraws.length === 0) {
+      text(`No draws in ${t.periodLabel}.`, M + 6, y, 10, font, MUTED);
+      y -= 18;
+    } else {
+      for (const d of t.periodDraws) {
+        ensure(18);
+        text(fmtDate(d.draw_date), M + 6, y, 9);
+        text(clip(sourceOf.get(d)?.method, 84), M + 80, y, 9);
+        text(clip(sourceOf.get(d)?.note, 150), M + 170, y, 9);
+        rightText(money(d.amount), M + 385, y, 9);
+        rightText(money(drawInterest(Number(d.amount), rate, d.draw_date)), width - M - 6, y, 9);
+        page.drawLine({ start: { x: M, y: y - 5 }, end: { x: width - M, y: y - 5 }, thickness: 0.4, color: rgb(0.93, 0.945, 0.97) });
+        y -= 18;
+      }
+      ensure(20);
+      text(`Total for ${t.periodLabel}`, M + 6, y - 2, 9.5, bold, NAVY);
+      rightText(money(t.periodDrawTotal), M + 385, y - 2, 9.5, bold, NAVY);
+      rightText(money(t.periodDrawInterest), width - M - 6, y - 2, 9.5, bold, NAVY);
+      y -= 22;
+    }
   }
 
   // ---- payments received this period

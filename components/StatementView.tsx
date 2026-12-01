@@ -55,6 +55,13 @@ export default function StatementView({
   const stmt = buildStatement(engineLoan, engineDraws, asOf);
   const ledger = buildLedger(engineLoan, engineDraws, payments, allocations, asOf);
   const period = statementPeriod(asOf);
+  // The first billed statement also bills the closing month: its period runs
+  // from the closing date, and that month's draws get their own table.
+  const periodLabel = ledger.currentPeriods.length > 1
+    ? `${fmtDate(loan.closing_date)} - ${fmtDate(period.end)}` : period.label;
+  const drawTables = [stmt, ...ledger.currentPeriods
+    .filter(c => c.periodMonth !== ledger.periodMonth)
+    .map(c => buildStatement(engineLoan, engineDraws, firstOfMonth(c.periodMonth, 1)))];
   const shortPeriod = stmt.periodEnd.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
   const pdfHref = `/api/statement-pdf/${loan.loan_id}?month=${asOf}`;
 
@@ -110,7 +117,7 @@ export default function StatementView({
           <div style={{ textAlign: 'right' }}>
             <div className="muted">Statement Date</div>
             <div style={{ fontWeight: 700, color: 'var(--navy)' }}>{fmtDate(asOf)}</div>
-            <div className="muted" style={{ marginTop: 6 }}>Period: {period.label}</div>
+            <div className="muted" style={{ marginTop: 6 }}>Period: {periodLabel}</div>
           </div>
         </div>
 
@@ -152,21 +159,17 @@ export default function StatementView({
             <div className="row"><span className="k">Previous Balance</span><span className="v">{money(ledger.previousBalance)}</span></div>
             <div className="row"><span className="k">Payments Received</span><span className="v">{ledger.paymentsThisPeriod > 0 ? `(${money(ledger.paymentsThisPeriod)})` : money(0)}</span></div>
             <div className="row"><span className="k">Previous Open Balance</span><span className="v">{money(ledger.previousOpenBalance)}</span></div>
-            {(ledger.currentReserve > 0 || ledger.currentDefault > 0) &&
-              <div className="row"><span className="k">Interest This Period</span><span className="v">{money(ledger.currentInterest)}</span></div>}
+            {ledger.currentPeriods.length > 1
+              ? ledger.currentPeriods.map(c => (
+                <div className="row" key={c.periodMonth}><span className="k">{c.label} Interest</span><span className="v">{money(c.charge)}</span></div>
+              ))
+              : (ledger.currentReserve > 0 || ledger.currentDefault > 0) &&
+                <div className="row"><span className="k">Interest This Period</span><span className="v">{money(ledger.currentInterest)}</span></div>}
             {ledger.currentReserve > 0 &&
               <div className="row"><span className="k">Less Interest Reserve (prepaid at closing)</span><span className="v">({money(ledger.currentReserve)})</span></div>}
             {ledger.currentDefault > 0 &&
               <div className="row"><span className="k">Default Interest (late past the {DEFAULT_GRACE_DAY}th)</span><span className="v">{money(ledger.currentDefault)}</span></div>}
             <div className="row"><span className="k">Current Charges</span><span className="v">{money(ledger.currentCharge)}</span></div>
-            {ledger.currentPeriods.length > 1 && ledger.currentPeriods.map(c => (
-              <div className="row" key={c.periodMonth} style={{ paddingLeft: 14 }}>
-                <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>
-                  &mdash; {c.label} interest{c.reserve > 0 ? ' after reserve' : ''}{c.defaultInterest > 0 ? ' and default' : ''}
-                </span>
-                <span className="v" style={{ color: 'var(--muted)' }}>{money(c.billed)}</span>
-              </div>
-            ))}
             <div className="row due"><span className="k">Amount Due</span><span className="v">{money(ledger.amountDue)}</span></div>
           </div>
           {ledger.deferredToNext && (
@@ -207,28 +210,32 @@ export default function StatementView({
           </>
         )}
 
-        <div style={{ color: 'var(--navy)', fontWeight: 700, margin: '28px 0 8px' }}>Construction Draws ({stmt.periodLabel})</div>
-        {stmt.periodDraws.length > 0 ? (
-          <div className="tablescroll narrow"><table className="bordered">
-            <thead><tr><th>Date</th><th>Method</th><th>Note</th><th className="num">Amount</th><th className="num">Interest Accrued</th></tr></thead>
-            <tbody>
-              {stmt.periodDraws.map((d, i) => (
-                <tr key={i}>
-                  <td>{fmtDate(d.draw_date)}</td>
-                  <td>{sourceOf.get(d)?.method || ''}</td>
-                  <td>{sourceOf.get(d)?.note || ''}</td>
-                  <td className="num">{money(d.amount)}</td>
-                  <td className="num">{money(drawInterest(Number(d.amount), rate, d.draw_date))}</td>
+        {drawTables.map(t => (
+          <div key={t.periodLabel}>
+            <div style={{ color: 'var(--navy)', fontWeight: 700, margin: '28px 0 8px' }}>Construction Draws ({t.periodLabel})</div>
+          {t.periodDraws.length > 0 ? (
+            <div className="tablescroll narrow"><table className="bordered">
+              <thead><tr><th>Date</th><th>Method</th><th>Note</th><th className="num">Amount</th><th className="num">Interest Accrued</th></tr></thead>
+              <tbody>
+                {t.periodDraws.map((d, i) => (
+                  <tr key={i}>
+                    <td>{fmtDate(d.draw_date)}</td>
+                    <td>{sourceOf.get(d)?.method || ''}</td>
+                    <td>{sourceOf.get(d)?.note || ''}</td>
+                    <td className="num">{money(d.amount)}</td>
+                    <td className="num">{money(drawInterest(Number(d.amount), rate, d.draw_date))}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={3} style={{ fontWeight: 700, color: 'var(--navy)' }}>Total for {t.periodLabel}</td>
+                  <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(t.periodDrawTotal)}</td>
+                  <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(t.periodDrawInterest)}</td>
                 </tr>
-              ))}
-              <tr>
-                <td colSpan={3} style={{ fontWeight: 700, color: 'var(--navy)' }}>Total for period</td>
-                <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(stmt.periodDrawTotal)}</td>
-                <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(stmt.periodDrawInterest)}</td>
-              </tr>
-            </tbody>
-          </table></div>
-        ) : <p className="muted">No draws during this period.</p>}
+              </tbody>
+            </table></div>
+          ) : <p className="muted">No draws in {t.periodLabel}.</p>}
+          </div>
+        ))}
 
         {ledger.priorUnpaid.length > 0 && (
           <>
