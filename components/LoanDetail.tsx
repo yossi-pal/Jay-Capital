@@ -348,9 +348,15 @@ export default function LoanDetail({
               <div className="summary">
                 <div className="col">
                   <div className="row"><span className="k">Total disbursed (as of period)</span><span className="v">{money(stmt.totalDisbursed)}</span></div>
-                  <div className="row"><span className="k">Total draws this period</span><span className="v">{money(stmt.periodDrawTotal)}</span></div>
-                  <div className="row"><span className="k">Base balance interest</span><span className="v">{money(stmt.baseInterest)}</span></div>
-                  <div className="row"><span className="k">Interest accrued this period</span><span className="v">{money(stmt.periodDrawInterest)}</span></div>
+                  <div className="row"><span className="k">Total draws {stmt.periodLabel}</span><span className="v">{money(stmt.periodDrawTotal)}</span></div>
+                  <div className="row"><span className="k">Base balance interest {stmt.periodLabel}</span><span className="v">{money(stmt.baseInterest)}</span></div>
+                  <div className="row"><span className="k">Draw interest {stmt.periodLabel}</span><span className="v">{money(stmt.periodDrawInterest)}</span></div>
+                  {ledger.currentPeriods.length > 1 && (
+                    <p className="muted" style={{ margin: '8px 0 0', fontSize: 13 }}>
+                      These figures are for {stmt.periodLabel} only. This statement also bills the
+                      deferred closing month — see the month-by-month lines under Current charges.
+                    </p>
+                  )}
                 </div>
                 <div className="col">
                   <div className="row"><span className="k">Previous balance</span><span className="v">{money(ledger.previousBalance)}</span></div>
@@ -363,6 +369,14 @@ export default function LoanDetail({
                   {ledger.currentDefault > 0 &&
                     <div className="row"><span className="k">Default interest (late past the 15th)</span><span className="v">{money(ledger.currentDefault)}</span></div>}
                   <div className="row"><span className="k">Current charges</span><span className="v">{money(ledger.currentCharge)}</span></div>
+                  {ledger.currentPeriods.length > 1 && ledger.currentPeriods.map(c => (
+                    <div className="row" key={c.periodMonth} style={{ paddingLeft: 14 }}>
+                      <span className="k" style={{ fontWeight: 400, color: 'var(--muted)' }}>
+                        &mdash; {c.label} interest{c.reserve > 0 ? ' after reserve' : ''}{c.defaultInterest > 0 ? ' and default' : ''}
+                      </span>
+                      <span className="v" style={{ color: 'var(--muted)' }}>{money(c.billed)}</span>
+                    </div>
+                  ))}
                   <div className="row due"><span className="k">Amount Due</span><span className="v">{money(ledger.amountDue)}</span></div>
                 </div>
               </div>
