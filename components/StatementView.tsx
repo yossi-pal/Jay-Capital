@@ -55,6 +55,13 @@ export default function StatementView({
   const stmt = buildStatement(engineLoan, engineDraws, asOf);
   const ledger = buildLedger(engineLoan, engineDraws, payments, allocations, asOf);
   const period = statementPeriod(asOf);
+  // The first billed statement also bills the closing month: its period runs
+  // from the closing date, and that month's draws get their own table.
+  const periodLabel = ledger.currentPeriods.length > 1
+    ? `${fmtDate(loan.closing_date)} - ${fmtDate(period.end)}` : period.label;
+  const drawTables = [stmt, ...ledger.currentPeriods
+    .filter(c => c.periodMonth !== ledger.periodMonth)
+    .map(c => buildStatement(engineLoan, engineDraws, firstOfMonth(c.periodMonth, 1)))];
   const shortPeriod = stmt.periodEnd.toLocaleDateString('en-US', { month: 'short', year: 'numeric' });
   const pdfHref = `/api/statement-pdf/${loan.loan_id}?month=${asOf}`;
 
@@ -110,7 +117,7 @@ export default function StatementView({
           <div style={{ textAlign: 'right' }}>
             <div className="muted">Statement Date</div>
             <div style={{ fontWeight: 700, color: 'var(--navy)' }}>{fmtDate(asOf)}</div>
-            <div className="muted" style={{ marginTop: 6 }}>Period: {period.label}</div>
+            <div className="muted" style={{ marginTop: 6 }}>Period: {periodLabel}</div>
           </div>
         </div>
 
@@ -203,28 +210,32 @@ export default function StatementView({
           </>
         )}
 
-        <div style={{ color: 'var(--navy)', fontWeight: 700, margin: '28px 0 8px' }}>Construction Draws ({stmt.periodLabel})</div>
-        {stmt.periodDraws.length > 0 ? (
-          <div className="tablescroll narrow"><table className="bordered">
-            <thead><tr><th>Date</th><th>Method</th><th>Note</th><th className="num">Amount</th><th className="num">Interest Accrued</th></tr></thead>
-            <tbody>
-              {stmt.periodDraws.map((d, i) => (
-                <tr key={i}>
-                  <td>{fmtDate(d.draw_date)}</td>
-                  <td>{sourceOf.get(d)?.method || ''}</td>
-                  <td>{sourceOf.get(d)?.note || ''}</td>
-                  <td className="num">{money(d.amount)}</td>
-                  <td className="num">{money(drawInterest(Number(d.amount), rate, d.draw_date))}</td>
+        {drawTables.map(t => (
+          <div key={t.periodLabel}>
+            <div style={{ color: 'var(--navy)', fontWeight: 700, margin: '28px 0 8px' }}>Construction Draws ({t.periodLabel})</div>
+          {t.periodDraws.length > 0 ? (
+            <div className="tablescroll narrow"><table className="bordered">
+              <thead><tr><th>Date</th><th>Method</th><th>Note</th><th className="num">Amount</th><th className="num">Interest Accrued</th></tr></thead>
+              <tbody>
+                {t.periodDraws.map((d, i) => (
+                  <tr key={i}>
+                    <td>{fmtDate(d.draw_date)}</td>
+                    <td>{sourceOf.get(d)?.method || ''}</td>
+                    <td>{sourceOf.get(d)?.note || ''}</td>
+                    <td className="num">{money(d.amount)}</td>
+                    <td className="num">{money(drawInterest(Number(d.amount), rate, d.draw_date))}</td>
+                  </tr>
+                ))}
+                <tr>
+                  <td colSpan={3} style={{ fontWeight: 700, color: 'var(--navy)' }}>Total for {t.periodLabel}</td>
+                  <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(t.periodDrawTotal)}</td>
+                  <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(t.periodDrawInterest)}</td>
                 </tr>
-              ))}
-              <tr>
-                <td colSpan={3} style={{ fontWeight: 700, color: 'var(--navy)' }}>Total for period</td>
-                <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(stmt.periodDrawTotal)}</td>
-                <td className="num" style={{ fontWeight: 700, color: 'var(--navy)' }}>{money(stmt.periodDrawInterest)}</td>
-              </tr>
-            </tbody>
-          </table></div>
-        ) : <p className="muted">No draws during this period.</p>}
+              </tbody>
+            </table></div>
+          ) : <p className="muted">No draws in {t.periodLabel}.</p>}
+          </div>
+        ))}
 
         {ledger.priorUnpaid.length > 0 && (
           <>
