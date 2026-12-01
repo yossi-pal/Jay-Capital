@@ -16,6 +16,56 @@ function lenderWireProps(id: string, requestWires: Record<string, RequestWire>):
   return { wire: w.instructions, wireBlocked: false };
 }
 
+/**
+ * The "new wiring" chip and, until it is confirmed, the "Confirmed by phone"
+ * button with its check-it-first dialog. Shown on waiting requests and on
+ * approved ones in the history, so wiring can be confirmed after approving.
+ */
+function WireConfirm({ requestId, wire, canEdit }: { requestId: string; wire: RequestWire; canEdit: boolean }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
+
+  async function confirm() {
+    setBusy(true);
+    const res = await confirmDrawRequestWire(requestId);
+    setBusy(false);
+    setOpen(false);
+    if (!res.ok) { setErr(res.error || 'Could not confirm the wiring.'); return; }
+    setDone(res.message || 'Confirmed.');
+    router.refresh();
+  }
+
+  if (!wire.is_new) return null;
+  if (wire.confirmed_at) return <span className="chip ok">New wiring confirmed by phone</span>;
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+      <span className="chip late">New wiring, confirm by phone</span>
+      {canEdit && (
+        <button className="btn secondary sm" type="button" disabled={busy}
+          onClick={() => setOpen(true)}>Confirmed by phone</button>
+      )}
+      <Modal open={open} onClose={() => !busy && setOpen(false)} title="Confirm new wiring by phone">
+        <p style={{ margin: '0 0 12px', lineHeight: 1.5, textAlign: 'left' }}>
+          Call the borrower on a number you already had (never one from an email) and have them read back
+          the bank, routing and account numbers. Only confirm if they match:
+        </p>
+        <div style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere', padding: '10px 12px', background: 'var(--pale)', borderRadius: 8, fontSize: 14, lineHeight: 1.5, textAlign: 'left' }}>
+          {wire.instructions}
+        </div>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
+          <button className="btn secondary" type="button" disabled={busy} onClick={() => setOpen(false)}>Cancel</button>
+          <button className="btn" type="button" disabled={busy} onClick={confirm}>{busy ? 'Saving…' : 'Yes, confirmed by phone'}</button>
+        </div>
+      </Modal>
+      <AlertDialog open={!!err} title="That didn't work" message={err || ''} tone="error" onClose={() => setErr(null)} />
+      <AlertDialog open={!!done} title="Done" message={done || ''} tone="success" onClose={() => setDone(null)} />
+    </span>
+  );
+}
+
 /** Starting text for "Send update"; the admin can change it before sending. */
 const REVIEWING_MESSAGE =
   'Thank you, we have received your draw request and are reviewing it now. We will be in touch shortly.';
@@ -52,19 +102,6 @@ export function PendingDrawRequests({
   const [notify, setNotify] = useState(true);
   const [err, setErr] = useState('');
   const [done, setDone] = useState<string | null>(null);
-  const [confirmWireFor, setConfirmWireFor] = useState<string | null>(null);
-
-  async function doConfirmWire() {
-    const id = confirmWireFor; setConfirmWireFor(null);
-    if (!id) return;
-    setBusy(true);
-    const res = await confirmDrawRequestWire(id);
-    setBusy(false);
-    if (!res.ok) { setErr(''); setDone(null); setWireErr(res.error || 'Could not confirm the wiring.'); return; }
-    setDone(res.message || 'Confirmed.');
-    router.refresh();
-  }
-  const [wireErr, setWireErr] = useState<string | null>(null);
 
   // Folded to one line by default so the loan itself stays near the top.
   // The choice is remembered in this browser.
@@ -156,18 +193,8 @@ export function PendingDrawRequests({
               </div>
             )}
             {requestWires[r.id]?.is_new && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
-                {requestWires[r.id].confirmed_at ? (
-                  <span className="chip ok">New wiring confirmed by phone</span>
-                ) : (
-                  <>
-                    <span className="chip late">New wiring, confirm by phone</span>
-                    {canEdit && (
-                      <button className="btn secondary sm" type="button" disabled={busy}
-                        onClick={() => setConfirmWireFor(r.id)}>Confirmed by phone</button>
-                    )}
-                  </>
-                )}
+              <div style={{ marginTop: 8 }}>
+                <WireConfirm requestId={r.id} wire={requestWires[r.id]} canEdit={canEdit} />
               </div>
             )}
           </div>
@@ -233,20 +260,6 @@ export function PendingDrawRequests({
           </div>
         </div>
       </Modal>
-      <Modal open={!!confirmWireFor} onClose={() => setConfirmWireFor(null)} title="Confirm new wiring by phone">
-        <p style={{ margin: '0 0 12px', lineHeight: 1.5 }}>
-          Call the borrower on a number you already had (never one from an email) and have them read back
-          the bank, routing and account numbers. Only confirm if they match:
-        </p>
-        <div style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere', padding: '10px 12px', background: 'var(--pale)', borderRadius: 8, fontSize: 14, lineHeight: 1.5 }}>
-          {confirmWireFor ? requestWires[confirmWireFor]?.instructions : ''}
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 18, flexWrap: 'wrap' }}>
-          <button className="btn secondary" type="button" onClick={() => setConfirmWireFor(null)}>Cancel</button>
-          <button className="btn" type="button" disabled={busy} onClick={doConfirmWire}>Yes, confirmed by phone</button>
-        </div>
-      </Modal>
-      <AlertDialog open={!!wireErr} title="That didn't work" message={wireErr || ''} tone="error" onClose={() => setWireErr(null)} />
       <AlertDialog open={!!done} title="Done" message={done || ''} tone="success" onClose={() => setDone(null)} />
     </section>
   );
@@ -312,9 +325,14 @@ export function DrawRequestHistory({
                 {canEdit && (
                   <td className="num">
                     {r.status === 'approved' && (
-                      <SendToLenderButton small requestId={r.id}
-                        amount={Number(r.approved_amount ?? r.amount)} lenderName={lenderName} lenderEmails={lenderEmails}
-                        {...lenderWireProps(r.id, requestWires)} />
+                      <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+                        {requestWires[r.id]?.is_new && !requestWires[r.id].confirmed_at && (
+                          <WireConfirm requestId={r.id} wire={requestWires[r.id]} canEdit={canEdit} />
+                        )}
+                        <SendToLenderButton small requestId={r.id}
+                          amount={Number(r.approved_amount ?? r.amount)} lenderName={lenderName} lenderEmails={lenderEmails}
+                          {...lenderWireProps(r.id, requestWires)} />
+                      </div>
                     )}
                   </td>
                 )}
