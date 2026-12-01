@@ -37,9 +37,17 @@ import { firstOfMonth, monthName, todayInAppTz } from '@/lib/format';
  *   (interest_reserve_total) is split evenly over the N months straight after
  *   the closing month, any leftover cent going to the last month so the months
  *   always add back up to exactly what was collected ($4,000 over 3 months is
- *   1,333.33 + 1,333.33 + 1,333.34). Each month the reserve covers its share,
- *   never more than that month's interest. The borrower is billed only what is
- *   left: for a reserve month,
+ *   1,333.33 + 1,333.33 + 1,333.34). The reserve is one pot paid out in order:
+ *   each reserve month adds its share to what is available, the month uses
+ *   what is available up to its own interest, and anything it does not use
+ *   rolls forward to the next month -- past the last reserve month too, until
+ *   the pot is empty. So a reserve sized on the full loan amount is never lost
+ *   while the loan is only partly drawn, and it never pays out ahead of its
+ *   monthly schedule. The closing month's interest on the acquisition is
+ *   prepaid at closing, but interest on draws taken in the closing month is
+ *   not: the reserve covers it from the first reserve month's share, which the
+ *   first reserve month then shares with it. The borrower is billed only what
+ *   is left: for any month,
  *       billed(P) = charge(P) - reserve(P)
  *   Every balance, past-due and payment figure works off billed(P), so a
  *   reserve is never entered as a payment and never shows as a credit. A loan
@@ -204,11 +212,40 @@ export function reserveShareForPeriod(loan: LedgerLoan, periodMonth: string): nu
   return reserveShares(Number(loan.interest_reserve_total) || 0, periods.length)[i];
 }
 
+/**
+ * How much of the interest reserve each month uses (see INTEREST RESERVE above),
+ * keyed by period month. Starts in the closing month, which can use the first
+ * reserve month's share for its draw interest (the acquisition's interest for it
+ * was prepaid at closing, so its charge is draw interest only). Each later
+ * reserve month adds its own share, a month uses what is available up to its own
+ * interest, and the rest rolls forward -- after the last reserve month too --
+ * until the reserve is used up or the loan's last billable month.
+ */
+export function reserveSchedule(loan: LedgerLoan, draws: Draw[]): Map<string, number> {
+  const periods = reservePeriods(loan);
+  const used = new Map<string, number>();
+  if (!periods.length) return used;
+  const shares = reserveShares(Number(loan.interest_reserve_total) || 0, periods.length);
+  const lastBillable = loan.paid_off_date ? firstOfMonth(loan.paid_off_date, -1) : null;
+  // The closing month (i = 0) and the first reserve month (i = 1) share the
+  // first share; reserve month k (i = k) adds share k after that.
+  let available = 0;
+  let p = firstOfMonth(loan.closing_date);
+  for (let i = 0; i < 600; i++, p = firstOfMonth(p, 1)) {
+    if (lastBillable && p > lastBillable) break;
+    if (i === 0) available = shares[0];
+    else if (i >= 2 && i <= shares.length) available = cents(available + shares[i - 1]);
+    else if (i > shares.length && available <= 0.005) break;
+    const take = cents(Math.min(available, chargeForPeriod(loan, draws, p)));
+    if (take > 0) used.set(p, take);
+    available = cents(available - take);
+  }
+  return used;
+}
+
 /** The part of a period's interest the interest reserve covers (never more than the interest). */
 export function reserveForPeriod(loan: LedgerLoan, draws: Draw[], periodMonth: string): number {
-  const share = reserveShareForPeriod(loan, periodMonth);
-  if (!share) return 0;
-  return cents(Math.min(share, chargeForPeriod(loan, draws, firstOfMonth(periodMonth))));
+  return reserveSchedule(loan, draws).get(firstOfMonth(periodMonth)) ?? 0;
 }
 
 /** The interest the borrower is billed for a period: its interest less any reserve. No default interest. */

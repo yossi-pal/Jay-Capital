@@ -26,7 +26,7 @@
  */
 
 import {
-  billedForPeriod, chargeForPeriod, defaultForPeriod, periodEndOf, reserveForPeriod, reservePeriods, reserveShareForPeriod,
+  billedForPeriod, chargeForPeriod, defaultForPeriod, periodEndOf, reservePeriods, reserveSchedule,
   type PaymentRow, type AllocationRow, type LedgerLoan,
 } from '@/lib/ledger';
 import { DRAW_DESCRIPTION, cents, type Draw } from '@/lib/interest';
@@ -89,8 +89,8 @@ function coveredByMonth(loan: PayoffLoan, draws: Draw[], allocations: Allocation
     const k = firstOfMonth(a.period_month);
     covered.set(k, (covered.get(k) ?? 0) + Number(a.amount));
   }
-  for (const p of reservePeriods(eng)) {
-    covered.set(p, (covered.get(p) ?? 0) + reserveForPeriod(eng, draws, p));
+  for (const [p, used] of Array.from(reserveSchedule(eng, draws))) {
+    covered.set(p, (covered.get(p) ?? 0) + used);
   }
   return covered;
 }
@@ -213,14 +213,15 @@ export function payoffFigures(
   const alreadyPaid = from > through ? 0 : cents(Array.from(appliedByMonth.entries())
     .filter(([k]) => k >= fromMonth && k <= throughMonth)
     .reduce((s, [k, v]) => s + Math.min(v, chargeForPeriod(engineLoan(loan), draws, k)), 0));
-  // Interest reserve the lender still holds: the reserve for months inside the
-  // interest window, plus whole reserve months after it (never used).
+  // Interest reserve the lender still holds: everything collected less what
+  // months before the interest window used. Unused reserve rolls forward
+  // (lib/ledger.ts), so all of it is credited here.
   const eng = engineLoan(loan);
-  const reserveCredit = cents(reservePeriods(eng)
-    .filter(p => p >= fromMonth)
-    .reduce((s, p) => s + (p <= throughMonth
-      ? reserveForPeriod(eng, draws, p)
-      : reserveShareForPeriod(eng, p)), 0));
+  const reserveTotal = reservePeriods(eng).length ? cents(Number(eng.interest_reserve_total) || 0) : 0;
+  const reserveUsedBefore = Array.from(reserveSchedule(eng, draws))
+    .filter(([p]) => p < fromMonth)
+    .reduce((s, [, used]) => s + used, 0);
+  const reserveCredit = cents(Math.max(0, reserveTotal - reserveUsedBefore));
   // Months before the interest window that are still not paid in full.
   const paidByMonth = coveredByMonth(loan, draws, allocations);
   const openEarlier: { month: string; balance: number }[] = [];
