@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Modal, AlertDialog } from '@/components/Modal';
 import SendToLenderButton from '@/components/SendToLenderButton';
-import { approveDrawRequest, declineDrawRequest, sendDrawRequestUpdate, confirmDrawRequestWire } from '@/lib/draw-request-actions';
+import { approveDrawRequest, declineDrawRequest, sendDrawRequestUpdate, confirmDrawRequestWire, recordDrawFromRequest } from '@/lib/draw-request-actions';
 import { drawRequestStatusLabel, drawRequestChip, type DrawRequestRow, type RequestWire } from '@/lib/draw-requests';
 import { money, fmtDateTime, todayInAppTz } from '@/lib/format';
 
@@ -75,10 +75,16 @@ function todayIso(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+/** Approved, but the money has not gone out yet (no draw on the loan). */
+function awaitingDraw(r: DrawRequestRow): boolean {
+  return r.status === 'approved' && !r.draw_id;
+}
+
 /**
- * Pending draw requests on a loan, shown at the top of the admin loan page.
- * Approving opens the usual draw fields filled in from the request, so the
- * admin can adjust the amount or date before the draw is recorded.
+ * Draw requests needing attention, shown at the top of the admin loan page:
+ * waiting ones (approve, decline, reply) and approved ones whose draw has not
+ * been recorded yet. Approving adds nothing to the loan; "Record draw" does,
+ * once the money goes out.
  */
 export function PendingDrawRequests({
   requests, canEdit, available, hasEmail, lenderName = null, lenderEmails = [], requestWires = {},
@@ -90,8 +96,8 @@ export function PendingDrawRequests({
   requestWires?: Record<string, RequestWire>;
 }) {
   const router = useRouter();
-  const pending = requests.filter(r => r.status === 'pending');
-  const [mode, setMode] = useState<'approve' | 'decline' | 'update' | null>(null);
+  const pending = requests.filter(r => r.status === 'pending' || awaitingDraw(r));
+  const [mode, setMode] = useState<'approve' | 'decline' | 'update' | 'record' | null>(null);
   const [req, setReq] = useState<DrawRequestRow | null>(null);
   const [busy, setBusy] = useState(false);
   const [date, setDate] = useState('');
@@ -119,9 +125,10 @@ export function PendingDrawRequests({
 
   if (pending.length === 0) return null;
 
-  function openFor(r: DrawRequestRow, m: 'approve' | 'decline' | 'update') {
+  function openFor(r: DrawRequestRow, m: 'approve' | 'decline' | 'update' | 'record') {
     setReq(r); setMode(m); setErr('');
-    setDate(todayIso()); setAmount(String(r.amount)); setMethod('');
+    setDate(todayIso()); setAmount(String(m === 'record' && r.approved_amount != null ? r.approved_amount : r.amount));
+    setMethod(m === 'record' ? 'Wire' : '');
     setNote(r.note ? r.note.slice(0, 200) : '');
     setMessage(m === 'update' ? REVIEWING_MESSAGE : ''); setNotify(hasEmail);
   }
@@ -130,15 +137,14 @@ export function PendingDrawRequests({
     if (!req || !mode) return;
     setErr('');
     if (mode === 'update' && !message.trim()) { setErr('Please write the message to send.'); return; }
-    if (mode === 'approve') {
-      if (!date) { setErr('Please enter the draw date.'); return; }
-      if (!(Number(amount) > 0)) { setErr('Draw amount must be greater than zero.'); return; }
-    }
+    if (mode === 'record' && !date) { setErr('Please enter the draw date.'); return; }
+    if ((mode === 'approve' || mode === 'record') && !(Number(amount) > 0)) { setErr('Amount must be greater than zero.'); return; }
     setBusy(true);
     const fd = new FormData();
     fd.set('draw_date', date); fd.set('amount', amount); fd.set('method', method);
     fd.set('note', note); fd.set('message', message); fd.set('notify', notify ? '1' : '');
     const res = mode === 'approve' ? await approveDrawRequest(req.id, fd)
+      : mode === 'record' ? await recordDrawFromRequest(req.id, fd)
       : mode === 'decline' ? await declineDrawRequest(req.id, fd)
       : await sendDrawRequestUpdate(req.id, fd);
     setBusy(false);
@@ -148,7 +154,7 @@ export function PendingDrawRequests({
     router.refresh();
   }
 
-  const over = mode === 'approve' && Number(amount) > available + 0.005;
+  const over = (mode === 'approve' || mode === 'record') && Number(amount) > available + 0.005;
 
   return (
     <section className="card" style={{ borderColor: '#E9D6AE', marginBottom: 16, padding: expanded ? undefined : '12px 20px' }}
@@ -169,7 +175,7 @@ export function PendingDrawRequests({
         {!expanded && (
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: 14 }}>
             <b style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {money(pending.reduce((t, r) => t + Number(r.amount), 0))}
+              {money(pending.reduce((t, r) => t + Number(r.status === 'approved' && r.approved_amount != null ? r.approved_amount : r.amount), 0))}
             </b>
             {pending.length === 1 && <span className={drawRequestChip(pending[0].status)}>{drawRequestStatusLabel(pending[0])}</span>}
           </span>
@@ -181,15 +187,20 @@ export function PendingDrawRequests({
       {expanded && pending.map(r => (
         <div key={r.id} style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 0', borderTop: '1px solid var(--hair)' }}>
           <div style={{ flex: '1 1 260px', minWidth: 0 }}>
-            <b style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>{money(r.amount)}</b>
+            <b style={{ fontSize: 16, fontVariantNumeric: 'tabular-nums' }}>
+              {money(awaitingDraw(r) && r.approved_amount != null ? r.approved_amount : r.amount)}
+            </b>
             <span className="muted" style={{ fontSize: 13 }}>
               {' '}· requested {fmtDateTime(r.requested_at)}
+              {awaitingDraw(r) && r.approved_amount != null && Math.abs(Number(r.approved_amount) - Number(r.amount)) > 0.005
+                ? ` (asked for ${money(r.amount)})` : ''}
             </span>
             {' '}<span className={drawRequestChip(r.status)} style={{ marginLeft: 6 }}>{drawRequestStatusLabel(r)}</span>
+            {awaitingDraw(r) && <span className="chip" style={{ marginLeft: 6 }}>Draw not recorded yet</span>}
             {r.note && <div style={{ fontSize: 14, marginTop: 4, overflowWrap: 'anywhere' }}>{r.note}</div>}
             {r.decision_note && (
               <div className="alert info" style={{ margin: '8px 0 0', overflowWrap: 'anywhere' }}>
-                <b>Update sent to the borrower:</b> {r.decision_note}
+                <b>{r.status === 'approved' ? 'Message sent with the approval:' : 'Update sent to the borrower:'}</b> {r.decision_note}
               </div>
             )}
             {requestWires[r.id]?.is_new && (
@@ -198,7 +209,13 @@ export function PendingDrawRequests({
               </div>
             )}
           </div>
-          {canEdit ? (
+          {canEdit && awaitingDraw(r) ? (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+              <SendToLenderButton requestId={r.id} amount={Number(r.approved_amount ?? r.amount)} lenderName={lenderName} lenderEmails={lenderEmails}
+                {...lenderWireProps(r.id, requestWires)} />
+              <button className="btn" type="button" onClick={() => openFor(r, 'record')}>Record draw</button>
+            </div>
+          ) : canEdit ? (
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <SendToLenderButton requestId={r.id} amount={Number(r.amount)} lenderName={lenderName} lenderEmails={lenderEmails}
                 {...lenderWireProps(r.id, requestWires)} />
@@ -213,14 +230,30 @@ export function PendingDrawRequests({
       ))}
 
       <Modal open={!!mode} onClose={() => !busy && setMode(null)}
-        title={mode === 'approve' ? 'Approve draw request' : mode === 'decline' ? 'Decline draw request' : 'Send an update to the borrower'}>
+        title={mode === 'approve' ? 'Approve draw request' : mode === 'record' ? 'Record the draw' : mode === 'decline' ? 'Decline draw request' : 'Send an update to the borrower'}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {req && (
+          {req && mode === 'record' ? (
+            <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
+              Do this once the money has gone out. It adds the draw to the loan, so the balance and interest
+              start from the draw date. Approved for <b>{money(req.approved_amount ?? req.amount)}</b>;
+              {' '}{money(available)} is left to draw on this loan.
+            </p>
+          ) : req && (
             <p className="muted" style={{ margin: 0, fontSize: 13.5 }}>
               Borrower asked for <b>{money(req.amount)}</b>. {money(available)} is left to draw on this loan.
+              {mode === 'approve' && ' Approving does not add a draw to the loan yet; you record it once the money goes out.'}
             </p>
           )}
           {mode === 'approve' && (
+            <>
+              <div className="field-wrap">
+                <label>Approved amount</label>
+                <input className="field" type="number" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} />
+              </div>
+              {over && <div className="alert error" style={{ margin: 0 }}>This is more than is left to draw ({money(available)}). You can still approve it.</div>}
+            </>
+          )}
+          {mode === 'record' && (
             <>
               <div className="field-wrap">
                 <label>Draw date</label>
@@ -230,7 +263,7 @@ export function PendingDrawRequests({
                 <label>Amount</label>
                 <input className="field" type="number" step="0.01" value={amount} onChange={e => setAmount(e.target.value)} />
               </div>
-              {over && <div className="alert error" style={{ margin: 0 }}>This is more than is left to draw ({money(available)}). You can still approve it.</div>}
+              {over && <div className="alert error" style={{ margin: 0 }}>This is more than is left to draw ({money(available)}). You can still record it.</div>}
               <div className="field-wrap">
                 <label>Method</label>
                 <input className="field" value={method} onChange={e => setMethod(e.target.value)} placeholder="Wire, check…" />
@@ -241,6 +274,7 @@ export function PendingDrawRequests({
               </div>
             </>
           )}
+          {mode !== 'record' && (<>
           <div className="field-wrap">
             <label>{mode === 'approve' ? 'Message to the borrower (optional)'
               : mode === 'decline' ? 'Reason (shown to the borrower, optional)'
@@ -251,11 +285,12 @@ export function PendingDrawRequests({
             <input type="checkbox" checked={notify && hasEmail} disabled={!hasEmail} onChange={e => setNotify(e.target.checked)} />
             {hasEmail ? 'Email the borrower' : 'No borrower email on file, so no email will be sent'}
           </label>
+          </>)}
           {err && <div className="alert error" style={{ margin: 0 }}>{err}</div>}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4, flexWrap: 'wrap' }}>
             <button className="btn secondary" type="button" disabled={busy} onClick={() => setMode(null)}>Cancel</button>
             <button className={`btn${mode === 'decline' ? ' danger' : ''}`} type="button" disabled={busy} onClick={submit}>
-              {busy ? 'Saving…' : mode === 'approve' ? 'Approve and add draw' : mode === 'decline' ? 'Decline request' : 'Send update'}
+              {busy ? 'Saving…' : mode === 'approve' ? 'Approve' : mode === 'record' ? 'Add draw to the loan' : mode === 'decline' ? 'Decline request' : 'Send update'}
             </button>
           </div>
         </div>
@@ -317,7 +352,10 @@ export function DrawRequestHistory({
             {list.map(r => (
               <tr key={r.id}>
                 <td style={{ whiteSpace: 'nowrap' }}>{fmtDateTime(r.requested_at)}</td>
-                <td><span className={drawRequestChip(r.status)}>{drawRequestStatusLabel(r)}</span></td>
+                <td>
+                  <span className={drawRequestChip(r.status)}>{drawRequestStatusLabel(r)}</span>
+                  {canEdit && awaitingDraw(r) && <div className="muted" style={{ fontSize: 12.5, marginTop: 4 }}>Draw not recorded yet</div>}
+                </td>
                 <td style={{ minWidth: 180 }}>{r.note || ''}</td>
                 <td style={{ minWidth: 140 }}>{r.decision_note || ''}</td>
                 <td className="num">{money(r.amount)}</td>
