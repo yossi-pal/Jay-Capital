@@ -1,4 +1,4 @@
-import { money, fmtDateTime } from '@/lib/format';
+import { money } from '@/lib/format';
 
 /** HTML-escape a value for an email body. */
 const esc = (v: unknown) =>
@@ -33,7 +33,6 @@ export function lenderDrawEmailBody(e: LenderDrawEmail): string {
         ${row('Property', e.property)}
         ${row('Borrower', e.borrower)}
         ${row('Amount', money(e.amount))}
-        ${row('Requested', fmtDateTime(e.requestedAt))}
         ${row('Construction drawn so far', money(e.constructionDrawn))}
         ${row('Construction left to draw', money(e.constructionLeft))}
       </table>
