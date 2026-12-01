@@ -11,8 +11,9 @@ import { money, fmtDate, shortAddress } from '@/lib/format';
 
 /**
  * Draw requests: a borrower asks for a construction draw from the portal, an
- * admin approves it (which records an ordinary draw, the same row "Add draw"
- * writes) or declines it. Every action returns { ok, error } via run().
+ * admin approves or declines it. Approving does not touch the loan's
+ * balance: the draw itself (the same row "Add draw" writes) is recorded
+ * separately with "Record draw" once the money actually goes out. Every action returns { ok, error } via run().
  *
  * Borrowers have no write access to draw_requests in the database. Their two
  * actions first read the loan AS THE BORROWER, so row level security decides
@@ -325,35 +326,21 @@ export async function approveDrawRequest(requestId: string, form: FormData) {
     const { supabase, userId } = await requireAdmin();
     const { req, loan } = await loadForDecision(supabase, requestId);
 
-    const drawDate = String(form.get('draw_date') || '').trim();
     const amount = cents(form.get('amount'));
-    const method = String(form.get('method') || '').trim() || null;
-    const note = String(form.get('note') || '').trim() || null;
     const message = String(form.get('message') || '').trim() || null;
     const notify = String(form.get('notify') || '') === '1';
 
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(drawDate)) throw new Error('Please enter the draw date.');
-    if (!(amount > 0)) throw new Error('Draw amount must be greater than zero.');
+    if (!(amount > 0)) throw new Error('Approved amount must be greater than zero.');
 
-    // The same row "Add draw" writes, so interest and statements treat it
-    // exactly like any other construction draw.
-    const { data: draw, error: drawErr } = await supabase.from('draws').insert({
-      loan_id: req.loan_id, draw_date: drawDate, description: 'Construction Draw', method, note, amount,
-    }).select('id').single();
-    if (drawErr) throw new Error(drawErr.message);
-
+    // Approval only. No draw is added to the loan here, so balances and
+    // interest are unchanged until "Record draw" is used.
     const { data: done, error } = await supabase.from('draw_requests').update({
-      status: 'approved', approved_amount: amount, draw_id: draw.id,
+      status: 'approved', approved_amount: amount,
       decided_by: userId, decided_at: new Date().toISOString(), decision_note: message,
     }).eq('id', requestId).eq('status', 'pending').select('id');
-    if (error || !done?.length) {
-      // Someone else handled it in the meantime (or the write failed): take
-      // the draw back out so it is never recorded twice.
-      await supabase.from('draws').delete().eq('id', draw.id);
-      throw new Error(error?.message || 'This request has already been handled. Refresh the page to see its status.');
-    }
+    if (error) throw new Error(error.message);
+    if (!done?.length) throw new Error('This request has already been handled. Refresh the page to see its status.');
 
-    await logActivity('draw_added', req.loan_id, userId, `${money(amount)} dated ${drawDate}`);
     await logActivity('draw_request_approved', req.loan_id, userId, `${money(amount)} approved`);
 
     let emailed = false;
@@ -366,8 +353,7 @@ export async function approveDrawRequest(requestId: string, form: FormData) {
           <p style="margin:0 0 14px;line-height:1.6">Hi ${esc(firstName(loan.borrower_name))},</p>
           <p style="margin:0 0 14px;line-height:1.6">
             Good news: your draw request on ${esc(shortAddress(loan.property))} (loan ${esc(loan.loan_number)})
-            was approved for <b>${esc(money(amount))}</b>${changed ? ` (you asked for ${esc(money(req.amount))})` : ''},
-            dated ${esc(fmtDate(drawDate))}.
+            was approved for <b>${esc(money(amount))}</b>${changed ? ` (you asked for ${esc(money(req.amount))})` : ''}.
           </p>
           ${message ? `<p style="margin:0 0 14px;line-height:1.6;padding:10px 14px;background:#F7F9FC;border-radius:8px">${esc(message)}</p>` : ''}
           ${button(`${site()}/portal`, 'View your loan')}
@@ -379,9 +365,52 @@ export async function approveDrawRequest(requestId: string, form: FormData) {
     revalidatePath('/admin');
     revalidatePath('/portal');
     return {
-      message: `Approved. A ${money(amount)} draw was added to the loan.`
+      message: `Approved for ${money(amount)}. No draw was added to the loan yet: click Record draw once the money goes out.`
         + (notify ? (emailed ? ' The borrower was emailed.' : ' The email to the borrower could not be sent.') : ''),
     };
+  });
+}
+
+/**
+ * The money for an approved request has gone out: record it as an ordinary
+ * construction draw (the same row "Add draw" writes) and link it to the
+ * request, so it is never recorded twice.
+ */
+export async function recordDrawFromRequest(requestId: string, form: FormData) {
+  return run(async () => {
+    const { supabase, userId } = await requireAdmin();
+    const { data: req } = await supabase.from('draw_requests')
+      .select('id, loan_id, status, draw_id').eq('id', requestId).maybeSingle();
+    if (!req) throw new Error('That draw request no longer exists.');
+    if (req.status !== 'approved') throw new Error('Only an approved request can be recorded as a draw.');
+    if (req.draw_id) throw new Error('A draw has already been recorded for this request. Refresh the page to see it.');
+
+    const drawDate = String(form.get('draw_date') || '').trim();
+    const amount = cents(form.get('amount'));
+    const method = String(form.get('method') || '').trim() || null;
+    const note = String(form.get('note') || '').trim() || null;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(drawDate)) throw new Error('Please enter the draw date.');
+    if (!(amount > 0)) throw new Error('Draw amount must be greater than zero.');
+
+    const { data: draw, error: drawErr } = await supabase.from('draws').insert({
+      loan_id: req.loan_id, draw_date: drawDate, description: 'Construction Draw', method, note, amount,
+    }).select('id').single();
+    if (drawErr) throw new Error(drawErr.message);
+
+    const { data: linked, error } = await supabase.from('draw_requests')
+      .update({ draw_id: draw.id }).eq('id', requestId).is('draw_id', null).select('id');
+    if (error || !linked?.length) {
+      // Someone recorded it in the meantime (or the write failed): take the
+      // draw back out so it is never on the loan twice.
+      await supabase.from('draws').delete().eq('id', draw.id);
+      throw new Error(error?.message || 'A draw has already been recorded for this request. Refresh the page to see it.');
+    }
+
+    await logActivity('draw_added', req.loan_id, userId, `${money(amount)} dated ${drawDate}`);
+    revalidatePath(`/admin/loans/${req.loan_id}`);
+    revalidatePath('/admin');
+    revalidatePath('/portal');
+    return { message: `Recorded. A ${money(amount)} draw dated ${fmtDate(drawDate)} was added to the loan.` };
   });
 }
 
