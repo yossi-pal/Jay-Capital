@@ -1,4 +1,4 @@
-import { money, fmtDateTime } from '@/lib/format';
+import { money } from '@/lib/format';
 
 /** HTML-escape a value for an email body. */
 const esc = (v: unknown) =>
@@ -26,16 +26,13 @@ export function lenderDrawEmailBody(e: LenderDrawEmail): string {
     `<tr><td style="padding:7px 0;color:#6B7A90;border-top:1px solid #E4EAF3">${esc(k)}</td>`
     + `<td style="padding:7px 0;text-align:right;font-weight:600;border-top:1px solid #E4EAF3">${esc(v)}</td></tr>`;
   return `
-      <h2 style="margin:0 0 12px;color:#04162A;font-size:18px">Draw request${e.approved ? ' (approved)' : ''}: ${esc(money(e.amount))}</h2>
+      <h2 style="margin:0 0 12px;color:#04162A;font-size:18px">Draw request: ${esc(money(e.amount))}</h2>
       ${e.message ? `<p style="margin:0 0 16px;line-height:1.6;white-space:pre-line">${esc(e.message)}</p>` : ''}
       <table style="width:100%;border-collapse:collapse;font-size:14px;margin:0 0 16px">
         ${row('Loan', e.loanNumber)}
         ${row('Property', e.property)}
         ${row('Borrower', e.borrower)}
-        ${row(e.approved ? 'Amount approved' : 'Amount requested', money(e.amount))}
-        ${e.approved && Math.abs(e.amount - e.requestedAmount) > 0.005 ? row('Amount requested', money(e.requestedAmount)) : ''}
-        ${row('Requested', fmtDateTime(e.requestedAt))}
-        ${row('Loan amount', money(e.loanAmount))}
+        ${row('Amount', money(e.amount))}
         ${row('Construction drawn so far', money(e.constructionDrawn))}
         ${row('Construction left to draw', money(e.constructionLeft))}
       </table>
