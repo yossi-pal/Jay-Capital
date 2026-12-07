@@ -193,15 +193,8 @@ def build():
     f.row([('Approximate annual income', 'annual_income', 1, {'money': True}), ('', '', 1, {})])
 
     f.label(M, f.y - 9, 'Additional notes', 'optional')
-    f.box('notes', M, f.y - 9 - LABEL_GAP, CW, h=54, tip='Additional notes', multiline=True)
-    f.y -= 9 + LABEL_GAP + 54 + 16
-
-    c.setFillColor(LABEL)
-    c.setFont('Helvetica', 8.5)
-    c.drawString(M, f.y - 8,
-                 'By signing, I confirm the information above is accurate to the best of my knowledge.')
-    f.y -= 16
-    f.row([('Signature', 'signature', 2.6, {}), ('Date', 'signed_date', 1, {'hint': 'MM/DD/YYYY'})])
+    f.box('notes', M, f.y - 9 - LABEL_GAP, CW, h=90, tip='Additional notes', multiline=True)
+    f.y -= 9 + LABEL_GAP + 90 + 16
 
     # ---- footer band: where to send it
     band = 54
