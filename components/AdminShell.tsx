@@ -12,7 +12,7 @@ import Monogram from '@/components/Monogram';
  * the « button, a tap outside it, or Escape.
  */
 
-type IconName = 'home' | 'loans' | 'chart' | 'plus' | 'upload' | 'bank' | 'users' | 'doc' | 'briefcase';
+type IconName = 'home' | 'loans' | 'chart' | 'plus' | 'upload' | 'bank' | 'users' | 'doc' | 'briefcase' | 'book';
 
 function Icon({ name }: { name: IconName }) {
   const p = {
@@ -29,6 +29,7 @@ function Icon({ name }: { name: IconName }) {
     case 'bank':   return <svg {...p}><path d="M3 21h18M5 21V8l7-5 7 5v13M9 21v-6h6v6" /></svg>;
     case 'doc':    return <svg {...p}><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>;
     case 'briefcase': return <svg {...p}><rect x="3" y="7" width="18" height="13" rx="2" /><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18" /></svg>;
+    case 'book':   return <svg {...p}><path d="M4 4.5A1.5 1.5 0 0 1 5.5 3H20v15H5.5A1.5 1.5 0 0 0 4 19.5z" /><path d="M4 19.5A1.5 1.5 0 0 0 5.5 21H20M8 7h8M8 11h6" /></svg>;
     case 'users':  return <svg {...p}><circle cx="9" cy="8" r="3.5" /><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5" /><path d="M16 4.5a3.5 3.5 0 0 1 0 7M18 14.5c1.9.7 3.1 2.6 3.5 5.5" /></svg>;
   }
 }
@@ -41,6 +42,7 @@ const WORKSPACE: Item[] = [
     match: p => p.startsWith('/admin/loans') && !p.startsWith('/admin/loans/new') },
   { href: '/admin/insights', label: 'Insights', icon: 'chart', match: p => p.startsWith('/admin/insights') },
   { href: '/admin/documents', label: 'Documents', icon: 'doc', match: p => p.startsWith('/admin/documents') },
+  { href: '/admin/ledger', label: 'Ledger', icon: 'book', match: p => p.startsWith('/admin/ledger') },
 ];
 // A separate part of the system: deals funded elsewhere, kept for reference.
 const BROKERAGE: Item[] = [
