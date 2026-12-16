@@ -2,6 +2,7 @@ import { serverClient } from '@/lib/supabase-server';
 import { notFound } from 'next/navigation';
 import { getMe } from '@/lib/session';
 import LenderPayoffStatement from '@/components/LenderPayoffStatement';
+import { ledgerInfoForLoan } from '@/lib/title-ledger-links';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,11 +21,13 @@ export default async function LenderPayoffPage({ params }: { params: { id: strin
   ]);
   if (!loan) notFound();
   const q = letter?.figures as any;
+  const ledger = profile?.role === 'admin' ? await ledgerInfoForLoan(supabase, params.id) : null;
   return (
     <LenderPayoffStatement
       loan={loan} payoff={payoff ?? null} canEdit={profile?.role === 'admin'}
       draws={draws ?? []} payments={payments ?? []} allocations={allocations ?? []}
       quote={q ? { total: q.total, through: q.through, perDiem: q.perDiem } : null}
+      ledgers={ledger?.ledgers ?? []} ledgerId={ledger?.payoffLedgerId ?? null}
     />
   );
 }

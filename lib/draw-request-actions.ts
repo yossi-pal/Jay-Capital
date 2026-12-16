@@ -8,6 +8,7 @@ import { logActivity } from '@/lib/activity';
 import { latestTrustedWire, isTrusted } from '@/lib/draw-wires';
 import { lenderDrawEmailBody } from '@/lib/draw-emails';
 import { money, fmtDate, shortAddress } from '@/lib/format';
+import { setLedgerLink, ledgerChoice } from '@/lib/title-ledger-links';
 
 /**
  * Draw requests: a borrower asks for a construction draw from the portal, an
@@ -405,6 +406,8 @@ export async function recordDrawFromRequest(requestId: string, form: FormData) {
       await supabase.from('draws').delete().eq('id', draw.id);
       throw new Error(error?.message || 'A draw has already been recorded for this request. Refresh the page to see it.');
     }
+    await setLedgerLink(supabase, req.loan_id, { kind: 'draw', drawId: draw.id }, ledgerChoice(form));
+    revalidatePath('/admin/ledger');
 
     await logActivity('draw_added', req.loan_id, userId, `${money(amount)} dated ${drawDate}`);
     revalidatePath(`/admin/loans/${req.loan_id}`);

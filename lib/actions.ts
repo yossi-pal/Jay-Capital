@@ -12,6 +12,7 @@ import { money as fmtMoney, todayInAppTz } from '@/lib/format';
 import { closingFigures, cleanFees } from '@/lib/closing-statement';
 import { payoffFigures, lenderPayoffFigures, type PayoffFigures } from '@/lib/payoff';
 import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
+import { setLedgerLink, ledgerChoice } from '@/lib/title-ledger-links';
 
 /** The signed-in user's id, for attributing an admin action. */
 async function actorId(): Promise<string | null> {
@@ -222,6 +223,8 @@ export async function saveClosingStatement(loanId: string, opts: {
   lenderPointsPct: number;
   brokerFeePct: number; processingFee: number; legalFee: number;
   otherFees: { label: string; amount: number }[]; notes: string; lenderNotes: string;
+  /** The ledger the net wire was paid from; '' = not from a ledger; left out = unchanged. */
+  ledgerId?: string;
 }) {
   return run(async () => {
     const supabase = await requireAdmin();
@@ -261,10 +264,12 @@ export async function saveClosingStatement(loanId: string, opts: {
       lender_notes: String(opts.lenderNotes ?? '').trim() || null,
     }, { onConflict: 'loan_id' });
     if (error) throw new Error(error.message);
+    await setLedgerLink(supabase, loanId, { kind: 'net_wire' }, opts.ledgerId);
     await logActivity('closing_statement_saved', loanId, await actorId(),
       `${loan.loan_number} · total closing cost ${fmtMoney(fig.totalClosingCost)} · net wire ${fmtMoney(fig.netWire)}`);
     revalidatePath(`/admin/loans/${loanId}`);
     revalidatePath(`/admin/loans/${loanId}/closing-statement`);
+    revalidatePath('/admin/ledger');
     return { message: 'Closing statement saved.' };
   });
 }
@@ -370,6 +375,8 @@ export async function refreshPayoffLetter(loanId: string) {
  */
 export async function markLoanPaidOff(loanId: string, opts: {
   payoffDate: string; amountReceived: number; lateFee: number; dischargeFee: number;
+  /** The ledger the payoff was sent to; '' = straight to the lender; left out = unchanged. */
+  ledgerId?: string;
 }) {
   return run(async () => {
     const supabase = await requireAdmin();
@@ -402,12 +409,14 @@ export async function markLoanPaidOff(loanId: string, opts: {
       figures,
     }, { onConflict: 'loan_id' });
     if (error) throw new Error(error.message);
+    await setLedgerLink(supabase, loanId, { kind: 'payoff' }, opts.ledgerId);
     await logActivity('loan_status_changed', loanId, await actorId(),
       `Paid off ${opts.payoffDate} · received ${fmtMoney(figures.received)}`
       + (figures.difference !== null ? ` · difference ${fmtMoney(figures.difference)}` : ''));
     revalidatePath(`/admin/loans/${loanId}`);
     revalidatePath(`/admin/loans/${loanId}/lender-payoff`);
     revalidatePath('/admin');
+    revalidatePath('/admin/ledger');
     return { message: 'Loan marked paid off.' };
   });
 }
@@ -492,15 +501,17 @@ function drawDescription(form: FormData): string {
 export async function addDraw(loanId: string, form: FormData) {
   return run(async () => {
     const supabase = await requireAdmin();
-    const { error } = await supabase.from('draws').insert({
+    const { data: draw, error } = await supabase.from('draws').insert({
       loan_id: loanId,
       draw_date: String(form.get('draw_date') || ''),
       description: drawDescription(form),
       method: String(form.get('method') || '').trim() || null,
       note: String(form.get('note') || '').trim() || null,
       amount: Number(form.get('amount') || 0),
-    });
+    }).select('id').single();
     if (error) throw new Error(error.message);
+    await setLedgerLink(supabase, loanId, { kind: 'draw', drawId: draw.id }, ledgerChoice(form));
+    revalidatePath('/admin/ledger');
     await logActivity('draw_added', loanId, await actorId(),
       `${fmtMoney(Number(form.get('amount') || 0))} dated ${String(form.get('draw_date') || '')}`);
     revalidatePath(`/admin/loans/${loanId}`);
@@ -524,6 +535,8 @@ export async function updateDraw(loanId: string, drawId: string, form: FormData)
       note: String(form.get('note') || '').trim() || null,
     }).eq('id', drawId);
     if (error) throw new Error(error.message);
+    await setLedgerLink(supabase, loanId, { kind: 'draw', drawId }, ledgerChoice(form));
+    revalidatePath('/admin/ledger');
     await logActivity('draw_updated', loanId, await actorId(),
       `${fmtMoney(amount)} dated ${drawDate}`);
     revalidatePath(`/admin/loans/${loanId}`);
@@ -543,6 +556,7 @@ export async function deleteDraw(loanId: string, drawId: string) {
       gone ? `${fmtMoney(Number(gone.amount))} dated ${gone.draw_date}` : drawId);
     revalidatePath(`/admin/loans/${loanId}`);
     revalidatePath('/admin');
+    revalidatePath('/admin/ledger');
   });
 }
 
@@ -573,6 +587,8 @@ export async function setLoanStatus(loanId: string, status: string, paidOffDate?
     // Back off paid off: the payoff it recorded (amount received, lender
     // payoff statement) no longer applies.
     if (status !== 'paid_off') await supabase.from('loan_payoffs').delete().eq('loan_id', loanId);
+    // (its payoff line, if on a ledger, goes with it)
+    revalidatePath('/admin/ledger');
     await logActivity('loan_status_changed', loanId, await actorId(),
       status === 'paid_off' ? `Paid off ${paidOffDate}`
         : status === 'pending' ? 'Set to pending (hidden from borrower and lender)'

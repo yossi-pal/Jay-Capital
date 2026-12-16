@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { addDraw, updateDraw } from '@/lib/actions';
 import { Modal, AlertDialog } from '@/components/Modal';
 import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
+import type { LedgerOption } from '@/lib/title-ledger';
 
 /**
  * "Add draw" button that opens a popup with Date, Amount, Method and Note.
@@ -12,10 +13,14 @@ import { PAYOFF_ONLY_DESCRIPTION } from '@/lib/draw-kinds';
  * ticked (on the payoff letter only, with interest there -- see lib/draw-kinds.ts).
  */
 export default function AddDrawModal({
-  loanId, editing,
+  loanId, editing, ledgers = [], ledgerId = null,
 }: {
   loanId: string;
   editing?: { id: string; draw_date: string; amount: number; description: string; method?: string | null; note?: string | null } | null;
+  /** The loan's lender's ledgers: when there are any, ask whether the draw was paid from one. */
+  ledgers?: LedgerOption[];
+  /** The ledger this draw is on now (when editing). */
+  ledgerId?: string | null;
 }) {
   const router = useRouter();
   const isEdit = !!editing;
@@ -26,6 +31,7 @@ export default function AddDrawModal({
   const [method, setMethod] = useState(editing?.method ?? '');
   const [note, setNote] = useState(editing?.note ?? '');
   const [payoffOnly, setPayoffOnly] = useState(editing?.description === PAYOFF_ONLY_DESCRIPTION);
+  const [ledger, setLedger] = useState(ledgerId ?? '');
   const [err, setErr] = useState('');
 
   async function submit() {
@@ -38,6 +44,7 @@ export default function AddDrawModal({
       fd.set('method', method);
       fd.set('note', note);
       fd.set('description', payoffOnly ? PAYOFF_ONLY_DESCRIPTION : 'Construction Draw');
+      if (ledgers.length) fd.set('ledger_id', ledger);
 
       const res = isEdit
         ? await updateDraw(loanId, editing!.id, fd)
@@ -46,7 +53,7 @@ export default function AddDrawModal({
       if (!res.ok) { setErr(res.error || 'Could not save the draw.'); setBusy(false); return; }
 
       setOpen(false);
-      if (!isEdit) { setDate(''); setAmount(''); setMethod(''); setNote(''); setPayoffOnly(false); }
+      if (!isEdit) { setDate(''); setAmount(''); setMethod(''); setNote(''); setPayoffOnly(false); setLedger(''); }
       router.refresh();
     } catch (e: any) {
       setErr(e.message);
@@ -56,7 +63,7 @@ export default function AddDrawModal({
 
   return (
     <>
-      <button className={isEdit ? 'btn secondary' : 'btn'} onClick={() => { setErr(''); setOpen(true); }}>
+      <button className={isEdit ? 'btn secondary' : 'btn'} onClick={() => { setErr(''); if (isEdit) setLedger(ledgerId ?? ''); setOpen(true); }}>
         {isEdit ? 'Edit' : 'Add draw'}
       </button>
 
@@ -74,6 +81,15 @@ export default function AddDrawModal({
             <label>Method</label>
             <input className="field" value={method} onChange={e => setMethod(e.target.value)} placeholder="Wire, check…" />
           </div>
+          {ledgers.length > 0 && (
+            <div className="field-wrap">
+              <label>Sent from</label>
+              <select className="field" value={ledger} onChange={e => setLedger(e.target.value)}>
+                <option value="">Not from a ledger</option>
+                {ledgers.map(l => <option key={l.id} value={l.id}>{l.name} ledger (deduct it there)</option>)}
+              </select>
+            </div>
+          )}
           <div className="field-wrap">
             <label>Note</label>
             <input className="field" value={note} onChange={e => setNote(e.target.value)} placeholder="Optional" />

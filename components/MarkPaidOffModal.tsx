@@ -7,6 +7,7 @@ import { lenderPayoffFigures, STANDARD_DISCHARGE_FEE, type PayoffQuote } from '@
 import { money, fmtDate } from '@/lib/format';
 import type { Draw } from '@/lib/interest';
 import type { PaymentRow, AllocationRow } from '@/lib/ledger';
+import type { LedgerOption } from '@/lib/title-ledger';
 
 export interface PaidOffDefaults {
   payoffDate?: string | null;
@@ -28,6 +29,7 @@ export function signedMoney(n: number): string {
  */
 export default function MarkPaidOffModal({
   open, onClose, onSaved, loan, draws, payments, allocations, quote, defaults, editing = false,
+  ledgers = [], ledgerId = null,
 }: {
   open: boolean; onClose: () => void; onSaved: () => void;
   loan: {
@@ -39,12 +41,18 @@ export default function MarkPaidOffModal({
   quote: PayoffQuote | null;
   defaults: PaidOffDefaults;
   editing?: boolean;
+  /** The loan's lender's ledgers: when there are any, ask where the payoff was sent. */
+  ledgers?: LedgerOption[];
+  /** The ledger the payoff is on now, if any. */
+  ledgerId?: string | null;
 }) {
   const fresh = () => ({
     date: defaults.payoffDate ?? '',
     received: defaults.amountReceived ? String(Number(defaults.amountReceived)) : '',
     late: Number(defaults.lateFee) ? String(Number(defaults.lateFee)) : '',
     discharge: String(defaults.dischargeFee ?? STANDARD_DISCHARGE_FEE),
+    // Usually sent to the lender's ledger at title: start there for a new payoff.
+    ledger: ledgerId ?? (editing ? '' : ledgers[0]?.id ?? ''),
   });
   const [form, setForm] = useState(fresh);
   const [busy, setBusy] = useState(false);
@@ -68,6 +76,7 @@ export default function MarkPaidOffModal({
       amountReceived: Number(form.received),
       lateFee: Number(form.late) || 0,
       dischargeFee: Number(form.discharge) || 0,
+      ...(ledgers.length ? { ledgerId: form.ledger } : {}),
     });
     setBusy(false);
     if (!res.ok) { setError(res.error || 'Could not mark the loan paid off.'); return; }
@@ -108,6 +117,19 @@ export default function MarkPaidOffModal({
         <span className="muted hint" style={{ marginTop: -6 }}>
           The late and discharge fees are for the Lender Payoff Statement.
         </span>
+
+        {ledgers.length > 0 && (
+          <div className="field-wrap">
+            <label>Payoff sent to</label>
+            <select className="field" value={form.ledger} onChange={e => set('ledger', e.target.value)}>
+              {ledgers.map(l => <option key={l.id} value={l.id}>{l.name} ledger</option>)}
+              <option value="">Straight to the lender</option>
+            </select>
+            <span className="muted hint">
+              Sent to a ledger, the amount due to the lender is added there as a deposit.
+            </span>
+          </div>
+        )}
 
         {fig && (
           <div className="payoff-check">
