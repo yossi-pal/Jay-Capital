@@ -18,6 +18,7 @@ import type { PayoffQuote } from '@/lib/payoff';
 import { PendingDrawRequests, DrawRequestHistory } from '@/components/DrawRequestsPanel';
 import type { DrawRequestRow, RequestWire } from '@/lib/draw-requests';
 import { isPayoffOnly } from '@/lib/draw-kinds';
+import type { LedgerOption } from '@/lib/title-ledger';
 
 interface Summary {
   loan_id: string; loan_number: string; property: string; loan_amount: number;
@@ -33,6 +34,7 @@ interface DrawRow { id: string; draw_date: string; description: string; amount: 
 
 export default function LoanDetail({
   summary, draws, payments = [], allocations = [], canEdit, canSend, hasClosingStatement = false, hasPayoffLetter = false, payoffQuote = null, payoffDefaults = null, loanPayoff = null, lienPosition = null, fallbackOrder = [], drawRequests = [], lenderView = false, lenderEmails = [], requestWires = {},
+  ledgers = [], drawLedgers = {}, payoffLedgerId = null,
 }: {
   summary: Summary; draws: DrawRow[];
   payments?: PaymentRow[]; allocations?: AllocationRow[];
@@ -49,6 +51,10 @@ export default function LoanDetail({
   lenderEmails?: string[];
   /** The wiring stored with each draw request, by request id (admin only). */
   requestWires?: Record<string, RequestWire>;
+  /** Admin only: the lender's ledgers at title, which draw is on which, and the payoff's. */
+  ledgers?: LedgerOption[];
+  drawLedgers?: Record<string, string>;
+  payoffLedgerId?: string | null;
   /** The lender portal's read-only copy of this page: links stay in /lender,
    *  the statement downloads from the lender route, and internal details
    *  (notes, lien position, draw requests) are left out. Pass canEdit and
@@ -197,7 +203,7 @@ export default function LoanDetail({
             <Link className="btn secondary" href={`/admin/loans/${summary.loan_id}/lender-payoff`}>Lender payoff statement</Link>
           )}
           {canEdit && <Link className="btn secondary" href={`/admin/loans/${summary.loan_id}/edit`}>Edit</Link>}
-          {canEdit && <AddDrawModal loanId={summary.loan_id} />}
+          {canEdit && <AddDrawModal loanId={summary.loan_id} ledgers={ledgers} />}
           {canEdit && (
             <AddPaymentModal
               loanId={summary.loan_id} loan={engineLoan} draws={engineDraws}
@@ -211,6 +217,7 @@ export default function LoanDetail({
         requests={drawRequests} canEdit={canEdit}
         available={Number(summary.remaining_draw || 0)} hasEmail={!!summary.borrower_email}
         lenderName={summary.lender_name} lenderEmails={lenderEmails} requestWires={requestWires}
+        ledgers={ledgers}
       />
 
       {/* The four numbers that matter */}
@@ -448,7 +455,14 @@ export default function LoanDetail({
                     <tr key={d.id} className={payoffOnly ? 'draw-payoff-only' : undefined}
                       title={payoffOnly ? 'Payoff only: added to the payoff letter with interest, not on statements' : undefined}>
                       <td style={{ whiteSpace: 'nowrap' }}>{fmtDate(d.draw_date)}</td>
-                      <td>{d.method || ''}</td>
+                      <td>
+                        {d.method || ''}
+                        {!lenderView && drawLedgers[d.id] && (
+                          <div className="muted" style={{ fontSize: 12.5 }}>
+                            From {ledgers.find(l => l.id === drawLedgers[d.id])?.name ?? 'a'} ledger
+                          </div>
+                        )}
+                      </td>
                       {!lenderView && <td>
                         {payoffOnly && <span className="chip" style={{ marginRight: 6 }}>Payoff only</span>}
                         {d.note || ''}
@@ -458,7 +472,7 @@ export default function LoanDetail({
                       {canEdit && (
                         <td className="num">
                           <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                            <AddDrawModal loanId={summary.loan_id} editing={d} />
+                            <AddDrawModal loanId={summary.loan_id} editing={d} ledgers={ledgers} ledgerId={drawLedgers[d.id] ?? null} />
                             <button className="btn danger" disabled={busy}
                               onClick={() => setConfirmDeleteDraw(d.id)}>Delete</button>
                           </div>
@@ -507,6 +521,7 @@ export default function LoanDetail({
         onSaved={() => { setStatusValue('paid_off'); setPayoffOpen(false); router.refresh(); }}
         loan={summary} draws={engineDraws} payments={payments} allocations={allocations}
         quote={payoffQuote}
+        ledgers={ledgers} ledgerId={payoffLedgerId}
         defaults={{
           payoffDate: summary.paid_off_date,
           amountReceived: loanPayoff?.amount_received,

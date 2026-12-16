@@ -1048,3 +1048,9 @@ textarea.field { font-family: inherit; line-height: 1.5; }
 /* Payoff-only draws on the admin Draws tab: grayed out so they stand apart. */
 .draw-payoff-only td { background: #F1F3F6; color: #8A96A6; }
 .draw-payoff-only td .chip { background: #E3E7EC; color: #5A6A7E; }
+
+/* Ledger (money held at title): navy header and a total row, like the owner's sheet */
+.ledger-table thead th { background: var(--navy); color: #fff; }
+.ledger-table tbody tr:nth-child(even) td { background: #F7F9FC; }
+.ledger-table tfoot td { font-weight: 700; background: #EEF1F5; border-top: 2px solid var(--navy); padding: 12px; }
+.ledger-table td.num, .ledger-table th.num { font-variant-numeric: tabular-nums; }

@@ -1,5 +1,7 @@
 -- ============================================================
 -- 033  Load the "Einhorn Ledger - Thalwei" sheet into the new Ledger
+-- Applied 2026-12-09, then replaced: 034 drops what this loaded, and 035
+-- loads the Einhorn - Thalwei ledger as it actually stands.
 --
 -- Creates the ledger "Einhorn - Thalwei" (lender: Einhorn Realty, short name
 -- ER) and copies the lines of the sheet's working sections in sheet order:

@@ -20,7 +20,8 @@ interface Recorded {
   updated_at: string;
 }
 
-export default function LenderPayoffStatement({ loan, payoff, canEdit, draws, payments, allocations, quote }: {
+export default function LenderPayoffStatement({ loan, payoff, canEdit, draws, payments, allocations, quote, ledgers = [], ledgerId = null }: {
+  ledgers?: { id: string; name: string }[]; ledgerId?: string | null;
   loan: any; payoff: Recorded | null; canEdit: boolean;
   draws: Draw[]; payments: PaymentRow[]; allocations: AllocationRow[]; quote: PayoffQuote | null;
 }) {
@@ -142,6 +143,7 @@ export default function LenderPayoffStatement({ loan, payoff, canEdit, draws, pa
           onClose={() => setEditing(false)}
           onSaved={() => { setEditing(false); router.refresh(); }}
           loan={loan} draws={draws} payments={payments} allocations={allocations} quote={quote}
+          ledgers={ledgers} ledgerId={ledgerId}
           defaults={{
             payoffDate: payoff.payoff_date, amountReceived: payoff.amount_received,
             lateFee: payoff.late_fee, dischargeFee: payoff.discharge_fee,

@@ -87,9 +87,11 @@ function awaitingDraw(r: DrawRequestRow): boolean {
  * once the money goes out.
  */
 export function PendingDrawRequests({
-  requests, canEdit, available, hasEmail, lenderName = null, lenderEmails = [], requestWires = {},
+  requests, canEdit, available, hasEmail, lenderName = null, lenderEmails = [], requestWires = {}, ledgers = [],
 }: {
   requests: DrawRequestRow[]; canEdit: boolean; available: number; hasEmail: boolean;
+  /** The lender's ledgers at title: "Record draw" asks whether it was paid from one. */
+  ledgers?: { id: string; name: string }[];
   /** The loan's lender and its portal login addresses, for "Send to lender". */
   lenderName?: string | null; lenderEmails?: string[];
   /** The wiring stored with each request, by request id (admin only). */
@@ -104,6 +106,7 @@ export function PendingDrawRequests({
   const [amount, setAmount] = useState('');
   const [method, setMethod] = useState('');
   const [note, setNote] = useState('');
+  const [ledger, setLedger] = useState('');
   const [message, setMessage] = useState('');
   const [notify, setNotify] = useState(true);
   const [err, setErr] = useState('');
@@ -130,6 +133,7 @@ export function PendingDrawRequests({
     setDate(todayIso()); setAmount(String(m === 'record' && r.approved_amount != null ? r.approved_amount : r.amount));
     setMethod(m === 'record' ? 'Wire' : '');
     setNote(r.note ? r.note.slice(0, 200) : '');
+    setLedger('');
     setMessage(m === 'update' ? REVIEWING_MESSAGE : ''); setNotify(hasEmail);
   }
 
@@ -143,6 +147,7 @@ export function PendingDrawRequests({
     const fd = new FormData();
     fd.set('draw_date', date); fd.set('amount', amount); fd.set('method', method);
     fd.set('note', note); fd.set('message', message); fd.set('notify', notify ? '1' : '');
+    if (mode === 'record' && ledgers.length) fd.set('ledger_id', ledger);
     const res = mode === 'approve' ? await approveDrawRequest(req.id, fd)
       : mode === 'record' ? await recordDrawFromRequest(req.id, fd)
       : mode === 'decline' ? await declineDrawRequest(req.id, fd)
@@ -268,6 +273,15 @@ export function PendingDrawRequests({
                 <label>Method</label>
                 <input className="field" value={method} onChange={e => setMethod(e.target.value)} placeholder="Wire, check…" />
               </div>
+              {ledgers.length > 0 && (
+                <div className="field-wrap">
+                  <label>Sent from</label>
+                  <select className="field" value={ledger} onChange={e => setLedger(e.target.value)}>
+                    <option value="">Not from a ledger</option>
+                    {ledgers.map(l => <option key={l.id} value={l.id}>{l.name} ledger (deduct it there)</option>)}
+                  </select>
+                </div>
+              )}
               <div className="field-wrap">
                 <label>Note on the draw</label>
                 <input className="field" value={note} onChange={e => setNote(e.target.value)} placeholder="Optional" />

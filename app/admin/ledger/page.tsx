@@ -1,107 +1,84 @@
 import { serverClient } from '@/lib/supabase-server';
 import { getMe } from '@/lib/session';
-import { todayInAppTz, shortAddress } from '@/lib/format';
-import {
-  runBalances, portalSuggestions, isoDay,
-  type LedgerRow, type PortalLoan, type PortalDraw, type PortalPayoff,
-} from '@/lib/title-ledger';
+import { buildLedger, type EntryRow, type LinkSources } from '@/lib/title-ledger';
 import LedgerManager, { type LedgerInfo } from '@/components/LedgerManager';
 
 export const dynamic = 'force-dynamic';
+
+const LOAN_COLS = 'id, property, loan_amount, acquisition, construction, annual_rate, closing_date, interest_reserve_months, interest_reserve_total';
+const CS_COLS = 'loan_id, lender_points_pct, broker_fee_pct, processing_fee, legal_fee, other_fees';
 
 export default async function LedgerPage({ searchParams }: { searchParams: { l?: string } }) {
   const { profile: me } = await getMe();
   if (me?.role !== 'admin' && me?.role !== 'staff') {
     return <div className="wrap"><div className="card"><div className="alert error">Admin or staff only.</div></div></div>;
   }
-  const canEdit = me?.role === 'admin';
   const supabase = serverClient();
 
   const [{ data: ledgerData, error: ledgerErr }, { data: lenderData }] = await Promise.all([
-    supabase.from('title_ledgers').select('id, name, lender_id, suggest_from').order('created_at'),
+    supabase.from('title_ledgers').select('id, name, lender_id, title_company').order('created_at'),
     supabase.from('lenders').select('id, name').order('name'),
   ]);
-
   if (ledgerErr) {
-    const notOn = /does not exist|schema cache/i.test(ledgerErr.message);
-    return (
-      <div className="wrap" style={{ maxWidth: 1200 }}>
-        <div className="page-head"><div className="grow"><h1>Ledger</h1></div></div>
-        <div className="card">
-          <div className={`alert ${notOn ? 'info' : 'error'}`} style={{ margin: 0 }}>
-            {notOn
-              ? 'The Ledger has not been switched on in the database yet. Once the database update is approved and applied, this page will fill in.'
-              : `Could not load the ledger: ${ledgerErr.message}`}
-          </div>
-        </div>
-      </div>
-    );
+    return <div className="wrap"><div className="card"><div className="alert error">Could not load the ledger: {ledgerErr.message}</div></div></div>;
   }
 
   const ledgers = (ledgerData ?? []) as LedgerInfo[];
-  const lenders = (lenderData ?? []) as { id: string; name: string }[];
   const current = ledgers.find(l => l.id === searchParams.l) ?? ledgers[0] ?? null;
-
-  let rows: LedgerRow[] = [];
-  let loans: PortalLoan[] = [];
-  let draws: PortalDraw[] = [];
-  let payoffs: PortalPayoff[] = [];
   const errors: string[] = [];
 
-  if (current) {
-    let loanQ = supabase.from('loans')
-      .select('id, property, status, closing_date, acquisition, paid_off_date')
-      .order('closing_date', { ascending: false });
-    if (current.lender_id) loanQ = loanQ.eq('lender_id', current.lender_id);
-    const [e, l] = await Promise.all([
-      supabase.from('title_ledger_entries')
-        .select('id, position, entry_date, description, direction, amount, note, loan_id, source, source_id, ignored')
-        .eq('ledger_id', current.id).order('position'),
-      loanQ,
-    ]);
-    if (e.error) errors.push(`Could not load the ledger lines: ${e.error.message}`);
-    if (l.error) errors.push(`Could not load loans: ${l.error.message}`);
-    rows = (e.data ?? []) as LedgerRow[];
-    loans = (l.data ?? []) as PortalLoan[];
+  let rows: EntryRow[] = [];
+  const src: LinkSources = { closings: new Map(), draws: new Map(), payoffs: new Map(), properties: new Map() };
 
-    // Only a ledger tied to a lender is offered that lender's portal items.
-    if (current.lender_id && current.suggest_from && loans.length) {
-      const ids = loans.map(x => x.id);
-      const [d, p] = await Promise.all([
-        supabase.from('draw_details').select('id, loan_id, draw_date, description, amount, method')
-          .in('loan_id', ids).gte('draw_date', current.suggest_from),
-        supabase.from('loan_payoffs').select('loan_id, payoff_date, amount_received').in('loan_id', ids),
-      ]);
-      if (d.error) errors.push(`Could not load draws: ${d.error.message}`);
-      if (p.error) errors.push(`Could not load payoffs: ${p.error.message}`);
-      draws = (d.data ?? []) as PortalDraw[];
-      payoffs = (p.data ?? []) as PortalPayoff[];
+  if (current) {
+    const { data, error } = await supabase.from('title_ledger_entries')
+      .select('id, seq, kind, closing_loan_id, draw_id, payoff_loan_id, entry_date, amount, address, note')
+      .eq('ledger_id', current.id);
+    if (error) errors.push(`Could not load the ledger lines: ${error.message}`);
+    rows = (data ?? []) as EntryRow[];
+
+    const closingIds = rows.map(r => r.closing_loan_id).filter(Boolean) as string[];
+    const drawIds = rows.map(r => r.draw_id).filter(Boolean) as string[];
+    const payoffIds = rows.map(r => r.payoff_loan_id).filter(Boolean) as string[];
+
+    const [draws, payoffs, statements] = await Promise.all([
+      drawIds.length ? supabase.from('draws').select('id, loan_id, draw_date, amount').in('id', drawIds) : { data: [], error: null },
+      payoffIds.length ? supabase.from('loan_payoffs').select('loan_id, payoff_date, figures').in('loan_id', payoffIds) : { data: [], error: null },
+      closingIds.length ? supabase.from('closing_statements').select(CS_COLS).in('loan_id', closingIds) : { data: [], error: null },
+    ]);
+    for (const r of [draws, payoffs, statements]) if (r.error) errors.push(`Could not load part of the ledger: ${r.error.message}`);
+
+    for (const d of (draws.data ?? []) as any[]) src.draws.set(d.id, d);
+    for (const p of (payoffs.data ?? []) as any[]) {
+      const total = p.figures?.total;
+      src.payoffs.set(p.loan_id, { payoff_date: p.payoff_date, total: total == null ? null : Number(total) });
+    }
+
+    const loanIds = Array.from(new Set([...closingIds, ...payoffIds, ...(draws.data ?? []).map((d: any) => d.loan_id)]));
+    const { data: loans, error: lErr } = loanIds.length
+      ? await supabase.from('loans').select(LOAN_COLS).in('id', loanIds)
+      : { data: [], error: null };
+    if (lErr) errors.push(`Could not load loans: ${lErr.message}`);
+    const loanById = new Map(((loans ?? []) as any[]).map(l => [l.id, l]));
+    for (const l of loanById.values()) src.properties.set(l.id, l.property);
+    for (const cs of (statements.data ?? []) as any[]) {
+      const loan = loanById.get(cs.loan_id);
+      if (loan) src.closings.set(cs.loan_id, { ...loan, ...cs });
     }
   }
 
-  const balanced = runBalances(rows);
-  const taken = new Set(rows.filter(r => r.source && r.source_id).map(r => `${r.source}:${r.source_id}`));
-  const suggestions = current?.lender_id
-    ? portalSuggestions({ loans, draws, payoffs, taken, from: current.suggest_from, today: isoDay(todayInAppTz()) })
-    : [];
-  const skipped = rows.filter(r => r.ignored);
-  const loanOptions = loans
-    .map(l => ({ id: l.id, label: shortAddress(l.property) || l.property }))
-    .sort((a, b) => a.label.localeCompare(b.label, undefined, { numeric: true }));
+  const built = buildLedger(rows, src);
 
   return (
-    <div className="wrap" style={{ maxWidth: 1200 }}>
+    <div className="wrap" style={{ maxWidth: 1100 }}>
       {errors.map(m => <div key={m} className="alert error" style={{ marginBottom: 12 }}>{m}</div>)}
       <LedgerManager
         ledgers={ledgers}
         current={current}
-        lenders={lenders}
-        rows={balanced.rows}
-        totals={{ in: balanced.totalIn, out: balanced.totalOut, balance: balanced.balance }}
-        suggestions={suggestions}
-        skipped={skipped}
-        loanOptions={loanOptions}
-        canEdit={canEdit}
+        lenders={(lenderData ?? []) as { id: string; name: string }[]}
+        lines={built.lines}
+        totals={{ balance: built.balance, deposits: built.deposits, debits: built.debits }}
+        canEdit={me?.role === 'admin'}
       />
     </div>
   );

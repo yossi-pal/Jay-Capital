@@ -1,5 +1,7 @@
 -- ============================================================
 -- 032  Ledgers (money held at title for a lender)
+-- Applied 2026-12-09, then replaced: 034 drops these tables and builds the
+-- ledger again, linked to draws, payoffs and closing net wires.
 --
 -- A running register like the "Einhorn Ledger - Thalwei" sheet: money that
 -- comes in to the title company (payoffs, funds the lender sends) and money

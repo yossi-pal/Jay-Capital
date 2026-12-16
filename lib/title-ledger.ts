@@ -1,141 +1,124 @@
 /**
- * Ledger: money held at title for a lender (the "Einhorn Ledger - Thalwei"
- * sheet, on the site). Pure helpers shared by the page and the actions.
+ * Ledgers: a lender's money held at a title company (e.g. Einhorn - Thalwei).
+ * Pure helpers shared by the Ledger page and the loan page.
  *
- * This is a record only. It is separate from lib/ledger.ts (loan balances and
- * interest) and never feeds statements, payoffs or the borrower portal.
+ * A record only, separate from lib/ledger.ts (loan balances and interest);
+ * it never feeds statements, payoffs or the borrower portal.
  *
- * Money math is done in whole cents so a long ledger never drifts.
+ * Net wire, draw and payoff lines are linked to their loan record and take
+ * their date and amount from it, so the ledger always matches the loan.
+ * Money math is done in whole cents.
  */
 import { shortAddress } from '@/lib/format';
-import { isPayoffOnly } from '@/lib/draw-kinds';
+import { closingFigures, type ClosingInput } from '@/lib/closing-statement';
 
-export type Direction = 'in' | 'out' | 'set';
-export type Source = 'closing' | 'draw' | 'payoff';
+export type LedgerKind = 'net_wire' | 'draw' | 'payoff' | 'wire_in' | 'other_in' | 'other_out';
 
-export interface LedgerRow {
+export const KIND_LABEL: Record<LedgerKind, string> = {
+  net_wire: 'Debit - Net Wire',
+  draw: 'Debit - Construction Draw',
+  payoff: 'Deposit - Payoff',
+  wire_in: 'Deposit - Wire',
+  other_in: 'Deposit - Other',
+  other_out: 'Debit - Other',
+};
+
+/** Kinds that take money out of the ledger. */
+export const isDebit = (k: LedgerKind) => k === 'net_wire' || k === 'draw' || k === 'other_out';
+
+/** Kinds a person types in on the Ledger page (the others come from loans). */
+export const MANUAL_KINDS: LedgerKind[] = ['wire_in', 'other_in', 'other_out'];
+
+export interface LedgerOption { id: string; name: string }
+
+export interface EntryRow {
   id: string;
-  position: number;
+  seq: number;
+  kind: LedgerKind;
+  closing_loan_id: string | null;
+  draw_id: string | null;
+  payoff_loan_id: string | null;
   entry_date: string | null;
-  description: string;
-  direction: Direction;
-  amount: number | string;
+  amount: number | string | null;
+  address: string | null;
   note: string | null;
-  loan_id: string | null;
-  source: Source | null;
-  source_id: string | null;
-  ignored: boolean;
 }
 
-export interface BalancedRow extends LedgerRow {
-  /** What title holds after this line, in dollars. */
+/** What linked lines are read from. */
+export interface LinkSources {
+  /** By loan id: the loan's fields plus its closing statement's. */
+  closings: Map<string, ClosingInput & { property: string }>;
+  /** By draw id. */
+  draws: Map<string, { loan_id: string; draw_date: string; amount: number | string }>;
+  /** By loan id. */
+  payoffs: Map<string, { payoff_date: string; total: number | null }>;
+  /** Loan id -> property, for draw lines. */
+  properties: Map<string, string>;
+}
+
+export interface LedgerLine {
+  id: string;
+  kind: LedgerKind;
+  date: string | null;
+  address: string;
+  /** Signed: deposits positive, debits negative. Null if the loan has no figure yet. */
+  amount: number | null;
   balance: number;
-  /** For a balance check: how far the balance moved to match it. */
-  adjustment: number;
+  note: string | null;
+  /** The loan a linked line comes from. */
+  loanId: string | null;
+  linked: boolean;
+  problem: string | null;
 }
 
 const toCents = (v: number | string | null | undefined) => Math.round(Number(v || 0) * 100);
 
-/** Runs the balance down the ledger in its own order (position). */
-export function runBalances(rows: LedgerRow[]) {
-  let bal = 0, totIn = 0, totOut = 0;
-  const out: BalancedRow[] = [];
-  for (const r of [...rows].filter(r => !r.ignored).sort((a, b) => a.position - b.position)) {
-    const c = toCents(r.amount);
-    let adj = 0;
-    if (r.direction === 'in') { bal += c; totIn += c; }
-    else if (r.direction === 'out') { bal -= c; totOut += c; }
-    else { adj = c - bal; bal = c; }
-    out.push({ ...r, balance: bal / 100, adjustment: adj / 100 });
-  }
-  return { rows: out, totalIn: totIn / 100, totalOut: totOut / 100, balance: bal / 100 };
+/** Each line with its date, address and amount, in date order, with the running balance. */
+export function buildLedger(rows: EntryRow[], src: LinkSources) {
+  const lines = rows.map(r => {
+    let date = r.entry_date, address = r.address ?? '', cents: number | null = r.amount == null ? null : toCents(r.amount);
+    let loanId: string | null = null, problem: string | null = null;
+    if (r.closing_loan_id) {
+      loanId = r.closing_loan_id;
+      const c = src.closings.get(loanId);
+      if (c) {
+        date = c.closing_date; address = shortAddress(c.property);
+        cents = toCents(closingFigures(c).netWire);
+      } else { cents = null; problem = 'This loan has no closing statement yet, so there is no net wire.'; }
+    } else if (r.draw_id) {
+      const d = src.draws.get(r.draw_id);
+      if (d) {
+        loanId = d.loan_id; date = d.draw_date; cents = toCents(d.amount);
+        address = shortAddress(src.properties.get(d.loan_id));
+      } else { cents = null; problem = 'The draw could not be found.'; }
+    } else if (r.payoff_loan_id) {
+      loanId = r.payoff_loan_id;
+      const p = src.payoffs.get(loanId);
+      address = shortAddress(src.properties.get(loanId));
+      if (p && p.total != null) { date = p.payoff_date; cents = toCents(p.total); }
+      else { date = p?.payoff_date ?? null; cents = null; problem = 'No lender payoff total is recorded for this loan.'; }
+    }
+    if (cents != null && isDebit(r.kind)) cents = -cents;
+    return { r, date, address, cents, loanId, problem };
+  });
+
+  lines.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.r.seq - b.r.seq);
+
+  let bal = 0, dep = 0, deb = 0;
+  const out: LedgerLine[] = lines.map(l => {
+    if (l.cents != null) { bal += l.cents; if (l.cents >= 0) dep += l.cents; else deb -= l.cents; }
+    return {
+      id: l.r.id, kind: l.r.kind, date: l.date, address: l.address,
+      amount: l.cents == null ? null : l.cents / 100, balance: bal / 100, note: l.r.note,
+      loanId: l.loanId, linked: !!(l.r.closing_loan_id || l.r.draw_id || l.r.payoff_loan_id), problem: l.problem,
+    };
+  });
+  return { lines: out, balance: bal / 100, deposits: dep / 100, debits: deb / 100 };
 }
 
-export interface PortalLoan {
-  id: string; property: string; status: string; closing_date: string | null;
-  acquisition: number | string | null; paid_off_date: string | null;
-}
-export interface PortalDraw {
-  id: string; loan_id: string; draw_date: string; description: string | null;
-  amount: number | string; method: string | null;
-}
-export interface PortalPayoff { loan_id: string; payoff_date: string; amount_received: number | string | null }
-
-export interface Suggestion {
-  key: string;
-  source: Source;
-  sourceId: string;
-  loanId: string;
-  date: string;
-  direction: 'in' | 'out';
-  /** Blank when the portal does not know the amount. */
-  amount: number | null;
-  description: string;
-  property: string;
-  kind: string;
-  hint: string;
-}
-
-/**
- * Closings, draws and payoffs on the ledger's lender's loans, dated from
- * `from` through `today`, that the ledger has neither added nor skipped.
- */
-export function portalSuggestions(opts: {
-  loans: PortalLoan[]; draws: PortalDraw[]; payoffs: PortalPayoff[];
-  taken: Set<string>; from: string | null; today: string;
-}): Suggestion[] {
-  const { loans, draws, payoffs, taken, from, today } = opts;
-  if (!from) return [];
-  const inRange = (d: string | null | undefined): d is string => !!d && d >= from && d <= today;
-  const byId = new Map(loans.map(l => [l.id, l]));
-  const out: Suggestion[] = [];
-  const add = (s: Omit<Suggestion, 'key'>) => {
-    const key = `${s.source}:${s.sourceId}`;
-    if (!taken.has(key)) out.push({ ...s, key });
-  };
-
-  for (const l of loans) {
-    if (l.status === 'pending' || !inRange(l.closing_date)) continue;
-    const short = shortAddress(l.property);
-    add({
-      source: 'closing', sourceId: l.id, loanId: l.id, date: l.closing_date, direction: 'out',
-      amount: l.acquisition != null ? Number(l.acquisition) : null,
-      description: `${short} - net wire`, property: short, kind: 'Closing',
-      hint: 'The portal knows the gross advance at closing. Change it to the net wire title sent.',
-    });
-  }
-  for (const d of draws) {
-    const l = byId.get(d.loan_id);
-    if (!l || !inRange(d.draw_date)) continue;
-    const short = shortAddress(l.property);
-    const payoffOnly = isPayoffOnly(d);
-    add({
-      source: 'draw', sourceId: d.id, loanId: l.id, date: d.draw_date, direction: 'out',
-      amount: Number(d.amount),
-      description: `${short} ${payoffOnly ? 'payoff-only draw' : 'construction'}`, property: short,
-      kind: payoffOnly ? 'Payoff-only draw' : 'Construction draw',
-      hint: d.method ? `Sent by: ${d.method}` : '',
-    });
-  }
-  const payoffByLoan = new Map(payoffs.map(p => [p.loan_id, p]));
-  for (const l of loans) {
-    if (l.status !== 'paid_off') continue;
-    const p = payoffByLoan.get(l.id);
-    const date = p?.payoff_date || l.paid_off_date;
-    if (!inRange(date)) continue;
-    const short = shortAddress(l.property);
-    const amt = p?.amount_received != null ? Number(p.amount_received) : null;
-    add({
-      source: 'payoff', sourceId: l.id, loanId: l.id, date, direction: 'in', amount: amt,
-      description: `Payoff ${short}`, property: short, kind: 'Payoff',
-      hint: amt == null ? 'No amount received is recorded on the loan yet. Enter what title received.' : 'Amount received, from the loan’s payoff.',
-    });
-  }
-  return out.sort((a, b) => a.date.localeCompare(b.date) || a.description.localeCompare(b.description));
-}
-
-/** Today in New York as YYYY-MM-DD. */
-export function isoDay(d: Date): string {
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+/** -$94,784.95 / $707,024.19, the way the owner's ledger shows amounts. */
+export function signedDollars(n: number): string {
+  const c = Math.round(n * 100) / 100;
+  const s = Math.abs(c).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return (c < 0 ? '-$' : '$') + s;
 }

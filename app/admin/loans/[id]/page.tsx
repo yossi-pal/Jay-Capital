@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getMe } from '@/lib/session';
 import LoanDetail from '@/components/LoanDetail';
 import { DRAW_REQUEST_COLUMNS, type DrawRequestRow } from '@/lib/draw-requests';
+import { ledgerInfoForLoan } from '@/lib/title-ledger-links';
 
 export const dynamic = 'force-dynamic';
 
@@ -54,6 +55,8 @@ export default async function LoanPage({ params }: { params: { id: string } }) {
   }));
   const quoted = payoffLetter?.figures as any;
   const role = profile?.role;
+  // The lender's ledgers at title, for the draw, payoff and net wire choices (admins).
+  const ledger = role === 'admin' ? await ledgerInfoForLoan(supabase, params.id) : null;
   return (
     <LoanDetail
       summary={summary}
@@ -75,6 +78,9 @@ export default async function LoanPage({ params }: { params: { id: string } }) {
       drawRequests={(drawRequests ?? []) as DrawRequestRow[]}
       lenderEmails={lenderEmails}
       requestWires={requestWires}
+      ledgers={ledger?.ledgers ?? []}
+      drawLedgers={ledger?.drawLedgers ?? {}}
+      payoffLedgerId={ledger?.payoffLedgerId ?? null}
     />
   );
 }

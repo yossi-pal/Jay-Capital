@@ -2,6 +2,7 @@ import { serverClient } from '@/lib/supabase-server';
 import { notFound } from 'next/navigation';
 import { getMe } from '@/lib/session';
 import ClosingStatement from '@/components/ClosingStatement';
+import { ledgerInfoForLoan } from '@/lib/title-ledger-links';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,10 +20,13 @@ export default async function ClosingStatementPage({ params, searchParams }: {
     getMe(),
   ]);
   if (!loan) notFound();
+  const isAdmin = profile?.role === 'admin';
+  const ledger = isAdmin ? await ledgerInfoForLoan(supabase, params.id) : null;
   return (
     <ClosingStatement
       loan={{ ...loan, lien_position: position?.lien_position ?? null }} statement={statement ?? null} canEdit={profile?.role === 'admin'}
       initialView={searchParams.view === 'lender' ? 'lender' : 'closing'}
+      ledgers={ledger?.ledgers ?? []} ledgerId={ledger?.closingLedgerId ?? null}
     />
   );
 }
