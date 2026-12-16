@@ -48,7 +48,10 @@ export default function ClosingStatement({ loan, statement, canEdit, initialView
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [form, setForm] = useState(() => formFrom(statement));
-  const [ledger, setLedger] = useState(ledgerId ?? '');
+  // Net wires usually go out from the lender's ledger at title: a new statement
+  // starts there. A saved one shows where its net wire actually went.
+  const startLedger = () => ledgerId ?? (statement ? '' : ledgers[0]?.id ?? '');
+  const [ledger, setLedger] = useState(startLedger);
   const set = (k: keyof typeof form, v: any) => setForm(f => ({ ...f, [k]: v }));
 
   // On screen the figures follow what is typed; once saved they come from the stored row.
@@ -76,7 +79,7 @@ export default function ClosingStatement({ loan, statement, canEdit, initialView
 
   function cancel() {
     setForm(formFrom(statement));
-    setLedger(ledgerId ?? '');
+    setLedger(startLedger());
     setError('');
     if (statement) setEditing(false); else router.push(`/admin/loans/${loan.loan_id}`);
   }
@@ -221,8 +224,8 @@ export default function ClosingStatement({ loan, statement, canEdit, initialView
             <div className="field-wrap" style={{ marginTop: 16, maxWidth: 460 }}>
               <label>Net wire sent from</label>
               <select className="field" value={ledger} onChange={e => setLedger(e.target.value)}>
-                <option value="">Not from a ledger (lender wired it directly)</option>
                 {ledgers.map(l => <option key={l.id} value={l.id}>{l.name} ledger (deduct it there)</option>)}
+                <option value="">Not from a ledger (lender wired it to closing directly)</option>
               </select>
             </div>
           )}
