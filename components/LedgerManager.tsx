@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { Modal, ConfirmDialog } from '@/components/Modal';
 import { fmtDate } from '@/lib/format';
-import { KIND_LABEL, MANUAL_KINDS, isDebit, signedDollars, type LedgerLine } from '@/lib/title-ledger';
+import { KIND_LABEL, MANUAL_KINDS, MANUAL_LABEL, signedDollars, type LedgerLine } from '@/lib/title-ledger';
 import {
   createLedger, updateLedger, deleteLedger, addLine, updateLine, removeLine, type LineInput,
 } from '@/lib/title-ledger-actions';
@@ -23,7 +23,7 @@ export default function LedgerManager({
   current: LedgerInfo | null;
   lenders: { id: string; name: string }[];
   lines: LedgerLine[];
-  totals: { balance: number; deposits: number; debits: number };
+  totals: { balance: number; deposits: number; withdrawals: number };
   canEdit: boolean;
 }) {
   const router = useRouter();
@@ -96,9 +96,13 @@ export default function LedgerManager({
     router.push('/admin/ledger'); router.refresh();
   }
 
-  const amountCell = (n: number | null) => n == null
-    ? <span className="muted">—</span>
-    : <span style={{ color: n < 0 ? RED : GREEN }}>{signedDollars(n)}</span>;
+  // Deposits in their own column (green), withdrawals in theirs (red), like a checkbook.
+  const depositCell = (l: LedgerLine) => l.amount == null
+    ? (l.kind === 'payoff' || l.kind === 'wire_in' || l.kind === 'other_in' ? <span className="muted">—</span> : '')
+    : l.amount >= 0 ? <span style={{ color: GREEN }}>{signedDollars(l.amount)}</span> : '';
+  const withdrawalCell = (l: LedgerLine) => l.amount == null
+    ? (l.kind === 'net_wire' || l.kind === 'draw' || l.kind === 'other_out' ? <span className="muted">—</span> : '')
+    : l.amount < 0 ? <span style={{ color: RED }}>{signedDollars(-l.amount)}</span> : '';
 
   return (
     <>
@@ -120,7 +124,7 @@ export default function LedgerManager({
           )}
           {canEdit && current && <button className="btn secondary" onClick={() => openSettings('edit')}>Ledger settings</button>}
           {canEdit && <button className="btn secondary" onClick={() => openSettings('new')}>+ New ledger</button>}
-          {canEdit && current && <button className="btn" onClick={openNew}>+ Add deposit</button>}
+          {canEdit && current && <button className="btn" onClick={openNew}>+ Add line</button>}
         </div>
       </div>
 
@@ -145,21 +149,22 @@ export default function LedgerManager({
             <span className="foot">Payoffs and wires received</span>
           </div>
           <div className="kpi">
-            <span className="label">Debits</span>
-            <span className="value" style={{ color: RED }}>{signedDollars(-totals.debits)}</span>
+            <span className="label">Withdrawals</span>
+            <span className="value" style={{ color: RED }}>{signedDollars(totals.withdrawals)}</span>
             <span className="foot">Net wires and construction draws</span>
           </div>
         </section>
 
         <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
           <div className="tablescroll">
-            <table className="ledger-table" style={{ minWidth: 720 }}>
+            <table className="ledger-table" style={{ minWidth: 800 }}>
               <thead>
                 <tr>
                   <th>Date</th>
                   <th>Address</th>
                   <th>Type</th>
-                  <th className="num">Amount</th>
+                  <th className="num">Deposit</th>
+                  <th className="num">Withdrawal</th>
                   <th className="num">Balance</th>
                   {canEdit && <th aria-label="Actions" />}
                 </tr>
@@ -175,8 +180,9 @@ export default function LedgerManager({
                       {l.note && <div className="muted" style={{ fontSize: 12.5, whiteSpace: 'pre-wrap' }}>{l.note}</div>}
                       {l.problem && <div style={{ fontSize: 12.5, color: RED }}>{l.problem}</div>}
                     </td>
-                    <td style={{ color: isDebit(l.kind) ? RED : GREEN, whiteSpace: 'nowrap' }}>{KIND_LABEL[l.kind]}</td>
-                    <td className="num">{amountCell(l.amount)}</td>
+                    <td style={{ whiteSpace: 'nowrap' }}>{KIND_LABEL[l.kind]}</td>
+                    <td className="num">{depositCell(l)}</td>
+                    <td className="num">{withdrawalCell(l)}</td>
                     <td className="num" style={{ color: l.balance < 0 ? RED : undefined }}>{signedDollars(l.balance)}</td>
                     {canEdit && (
                       <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
@@ -191,8 +197,8 @@ export default function LedgerManager({
                   </tr>
                 ))}
                 {lines.length === 0 && (
-                  <tr><td colSpan={canEdit ? 6 : 5} style={{ textAlign: 'center', padding: '32px 12px' }} className="muted">
-                    No lines yet. Net wires, draws and payoffs appear here when you choose this ledger on the loan; deposits are added with “Add deposit”.
+                  <tr><td colSpan={canEdit ? 7 : 6} style={{ textAlign: 'center', padding: '32px 12px' }} className="muted">
+                    No lines yet. Net wires, draws and payoffs appear here when you choose this ledger on the loan; wires from the lender are added with “Add line”.
                   </td></tr>
                 )}
               </tbody>
@@ -200,7 +206,8 @@ export default function LedgerManager({
                 <tfoot>
                   <tr>
                     <td colSpan={3}>Total</td>
-                    <td className="num" style={{ color: totals.balance < 0 ? RED : undefined }}>{signedDollars(totals.balance)}</td>
+                    <td className="num" style={{ color: GREEN }}>{signedDollars(totals.deposits)}</td>
+                    <td className="num" style={{ color: RED }}>{signedDollars(totals.withdrawals)}</td>
                     <td className="num" style={{ color: totals.balance < 0 ? RED : undefined }}>{signedDollars(totals.balance)}</td>
                     {canEdit && <td />}
                   </tr>
@@ -216,7 +223,7 @@ export default function LedgerManager({
       </>)}
 
       <Modal open={!!line} onClose={() => !busy && setLine(null)} maxWidth={520}
-        title={line === 'new' ? 'Add Deposit or Other Line' : 'Edit Line'}>
+        title={line === 'new' ? 'Add Line' : 'Edit Line'}>
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
             <div className="field-wrap">
@@ -226,7 +233,7 @@ export default function LedgerManager({
             <div className="field-wrap">
               <label>Type *</label>
               <select className="field" value={form.kind} onChange={e => setForm(f => ({ ...f, kind: e.target.value }))}>
-                {MANUAL_KINDS.map(k => <option key={k} value={k}>{KIND_LABEL[k]}</option>)}
+                {MANUAL_KINDS.map(k => <option key={k} value={k}>{MANUAL_LABEL[k]}</option>)}
               </select>
             </div>
           </div>
@@ -289,7 +296,7 @@ export default function LedgerManager({
         title={confirmRemove?.linked ? 'Take off the ledger' : 'Delete line'}
         message={!confirmRemove ? '' : confirmRemove.linked
           ? `Take “${KIND_LABEL[confirmRemove.kind]}” for ${confirmRemove.address} off this ledger? The ${confirmRemove.kind === 'draw' ? 'draw' : confirmRemove.kind === 'payoff' ? 'payoff' : 'closing statement'} on the loan is not changed.`
-          : `Delete this ${KIND_LABEL[confirmRemove.kind]} line${confirmRemove.amount != null ? ` of ${signedDollars(Math.abs(confirmRemove.amount))}` : ''}? This can't be undone.`}
+          : `Delete this ${MANUAL_LABEL[confirmRemove.kind] ?? KIND_LABEL[confirmRemove.kind]} line${confirmRemove.amount != null ? ` of ${signedDollars(Math.abs(confirmRemove.amount))}` : ''}? This can't be undone.`}
         confirmLabel={confirmRemove?.linked ? 'Take off' : 'Delete'} danger
         onConfirm={remove}
         onCancel={() => setConfirmRemove(null)}

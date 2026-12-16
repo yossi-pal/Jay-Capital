@@ -14,17 +14,25 @@ import { closingFigures, type ClosingInput } from '@/lib/closing-statement';
 
 export type LedgerKind = 'net_wire' | 'draw' | 'payoff' | 'wire_in' | 'other_in' | 'other_out';
 
+/** What the line is; whether it is a deposit or a withdrawal shows by its column. */
 export const KIND_LABEL: Record<LedgerKind, string> = {
-  net_wire: 'Debit - Net Wire',
-  draw: 'Debit - Construction Draw',
-  payoff: 'Deposit - Payoff',
-  wire_in: 'Deposit - Wire',
-  other_in: 'Deposit - Other',
-  other_out: 'Debit - Other',
+  net_wire: 'Net Wire',
+  draw: 'Construction Draw',
+  payoff: 'Payoff',
+  wire_in: 'Wire from Lender',
+  other_in: 'Other',
+  other_out: 'Other',
+};
+
+/** The choices when typing a line in by hand. */
+export const MANUAL_LABEL: Record<string, string> = {
+  wire_in: 'Wire from lender (deposit)',
+  other_in: 'Other deposit',
+  other_out: 'Other withdrawal',
 };
 
 /** Kinds that take money out of the ledger. */
-export const isDebit = (k: LedgerKind) => k === 'net_wire' || k === 'draw' || k === 'other_out';
+export const isWithdrawal = (k: LedgerKind) => k === 'net_wire' || k === 'draw' || k === 'other_out';
 
 /** Kinds a person types in on the Ledger page (the others come from loans). */
 export const MANUAL_KINDS: LedgerKind[] = ['wire_in', 'other_in', 'other_out'];
@@ -61,7 +69,7 @@ export interface LedgerLine {
   kind: LedgerKind;
   date: string | null;
   address: string;
-  /** Signed: deposits positive, debits negative. Null if the loan has no figure yet. */
+  /** Signed: deposits positive, withdrawals negative. Null if the loan has no figure yet. */
   amount: number | null;
   balance: number;
   note: string | null;
@@ -98,22 +106,22 @@ export function buildLedger(rows: EntryRow[], src: LinkSources) {
       if (p && p.total != null) { date = p.payoff_date; cents = toCents(p.total); }
       else { date = p?.payoff_date ?? null; cents = null; problem = 'No lender payoff total is recorded for this loan.'; }
     }
-    if (cents != null && isDebit(r.kind)) cents = -cents;
+    if (cents != null && isWithdrawal(r.kind)) cents = -cents;
     return { r, date, address, cents, loanId, problem };
   });
 
   lines.sort((a, b) => (a.date ?? '9999').localeCompare(b.date ?? '9999') || a.r.seq - b.r.seq);
 
-  let bal = 0, dep = 0, deb = 0;
+  let bal = 0, dep = 0, wd = 0;
   const out: LedgerLine[] = lines.map(l => {
-    if (l.cents != null) { bal += l.cents; if (l.cents >= 0) dep += l.cents; else deb -= l.cents; }
+    if (l.cents != null) { bal += l.cents; if (l.cents >= 0) dep += l.cents; else wd -= l.cents; }
     return {
       id: l.r.id, kind: l.r.kind, date: l.date, address: l.address,
       amount: l.cents == null ? null : l.cents / 100, balance: bal / 100, note: l.r.note,
       loanId: l.loanId, linked: !!(l.r.closing_loan_id || l.r.draw_id || l.r.payoff_loan_id), problem: l.problem,
     };
   });
-  return { lines: out, balance: bal / 100, deposits: dep / 100, debits: deb / 100 };
+  return { lines: out, balance: bal / 100, deposits: dep / 100, withdrawals: wd / 100 };
 }
 
 /** -$94,784.95 / $707,024.19, the way the owner's ledger shows amounts. */

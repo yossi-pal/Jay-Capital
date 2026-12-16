@@ -77,7 +77,7 @@ export default async function LedgerPage({ searchParams }: { searchParams: { l?:
         current={current}
         lenders={(lenderData ?? []) as { id: string; name: string }[]}
         lines={built.lines}
-        totals={{ balance: built.balance, deposits: built.deposits, debits: built.debits }}
+        totals={{ balance: built.balance, deposits: built.deposits, withdrawals: built.withdrawals }}
         canEdit={me?.role === 'admin'}
       />
     </div>

@@ -6,11 +6,11 @@
 --
 -- A ledger is one lender's money held at one title company (for now only
 -- Einhorn - Thalwei; more can be added). Each line is one of:
---   Debit  - Net Wire           a closing's net wire paid from the ledger
---   Debit  - Construction Draw  a draw paid from the ledger
---   Deposit - Payoff            a payoff sent to the ledger instead of the lender
---   Deposit - Wire              money the lender wires in (typed in by hand)
---   Deposit/Debit - Other       anything else (typed in by hand)
+--   Withdrawal: Net Wire           a closing's net wire paid from the ledger
+--   Withdrawal: Construction Draw  a draw paid from the ledger
+--   Deposit:    Payoff             a payoff sent to the ledger instead of the lender
+--   Deposit:    Wire from Lender   money the lender wires in (typed in by hand)
+--   Deposit or withdrawal: Other   anything else (typed in by hand)
 --
 -- Net wire, draw and payoff lines are LINKED to their loan record
 -- (closing_loan_id / draw_id / payoff_loan_id), and their date and amount are
